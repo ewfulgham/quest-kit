@@ -136,9 +136,7 @@
     // (its own hero is there from the start, so that alone means nothing).
     claimOffs.push(room.on("heroes/" + u, function (h) {
       if (h && screen === "claim" && (!had || (h.at === want.at && h.name === want.name))) {
-        claimStop();
-        // The hero builder on this device now edits the hero being played.
-        OP.Store.setLocal("questkit.hero.v1." + u, { step: "done", hero: JSON.parse(JSON.stringify(h)) }); offs.forEach(function (f) { f(); }); offs = []; D.heroes[u] = h; listen(); screen = "main"; heartbeat(); render(); }
+        claimStop(); offs.forEach(function (f) { f(); }); offs = []; D.heroes[u] = h; listen(); screen = "main"; heartbeat(); render(); }
     }));
     claimOffs.push(room.on("players/" + u, function (v) {
       if (asked && screen === "claim" && !v) pickScreen("The DM said no. Ask them, or make a new hero.");

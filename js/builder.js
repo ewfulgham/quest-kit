@@ -573,6 +573,26 @@
 
   // The DM may have changed a custom hero while approving it: keep their version here,
   // so changing something later doesn't undo it.
+  function normCustom() {
+    if (H.cls === "custom" && !H.custom) H.custom = newCustom();
+    if (H.custom) {   // a hero saved before a field existed, or one from the room
+      var nc = newCustom(), k;
+      for (k in nc) if (!(k in H.custom)) H.custom[k] = nc[k];
+      if (H.custom.rolls && !H.custom.from && !H.custom.rollCount) { H.custom.rollCount = H.custom.rerolled ? 2 : 1; H.custom.myRolls = H.custom.rolls.slice(); }
+    }
+  }
+  // Take the room's copy of this device's hero as the one being edited.
+  function fromRoom(v) {
+    var c = JSON.parse(JSON.stringify(v));
+    B.hero = H = { level: c.level || 1, cls: c.cls, race: c.race, skills: c.skills || [], raceSkills: c.raceSkills || [], picks: c.picks || {},
+      look: c.look || "", why: c.why || "", name: c.name || "" };
+    if (c.custom) H.custom = c.custom;
+    normCustom();
+    B.step = "done";
+    fixSkills(false);
+    save(); render();
+    adopt(v);
+  }
   function adopt(v) {
     if (!v || v.cls !== "custom" || H.cls !== "custom" || !v.custom || R.checkCustom(v.custom, v.skills)) return;
     var c = H.custom, x = v.custom;
@@ -589,17 +609,17 @@
   function start(r) {
     room = r;
     load();
-    if (H.cls === "custom" && !H.custom) H.custom = newCustom();
-    if (H.custom) {   // a hero saved before a field existed
-      var nc = newCustom(), k;
-      for (k in nc) if (!(k in H.custom)) H.custom[k] = nc[k];
-      if (H.custom.rolls && !H.custom.from && !H.custom.rollCount) { H.custom.rollCount = H.custom.rerolled ? 2 : 1; H.custom.myRolls = H.custom.rolls.slice(); }
-    }
+    normCustom();
     if (B.step === "done" && !(H.cls && H.race && H.name && sheet())) B.step = "class";   // a broken save: start again
     fixSkills(false);
     render();
-    // A finished hero arriving in a new room (the next town) joins it straight away.
-    if (B.step === "done") room.once("heroes/" + room.uid).then(function (v) { if (!v) publish(); else adopt(v); });
+    room.once("heroes/" + room.uid).then(function (v) {
+      // The DM moved or swapped a hero onto this device: edit that one, not the old
+      // save. (A hero half-way through changes is left alone.)
+      if (v && (B.step === "done" || !H.cls) && (v.name !== H.name || v.cls !== H.cls || v.race !== H.race)) { fromRoom(v); return; }
+      // A finished hero arriving in a new room (the next town) joins it straight away.
+      if (B.step === "done") { if (!v) publish(); else adopt(v); }
+    });
     room.on("heroes", function (v) { troupe = v || {}; if (B.step === "done") render(); });
     // The party's level, set by the DM (a hero joining the next town starts at it).
     room.on("meta", function (v) { var l = v && v.level; partyLv = l === 2 || l === 3 ? l : 1; render(); });
