@@ -211,3 +211,5 @@ ul.plog small { color: var(--muted); }
 .plevel-list li.plevel-tip { background: #fff6d6; }
 @keyframes plevelpop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .plevel-big, .ppop.fresh { animation: none; } }
+.pcard2 h2 .pclear { float: right; font-size: 14px; }
+.pwait-note { background: #fff7d6; border: 2px solid var(--gold, #d4a72c); border-radius: 10px; padding: 12px 14px; text-align: left; margin: 8px 0 14px; }

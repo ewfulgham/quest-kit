@@ -17,7 +17,16 @@
   var E = OP.esc, R = OP.Rules, KEY = "questkit.hero.v1", partyLv = 1;
   var room = null, troupe = {};
   var app = document.getElementById("tapp");
-  var STEPS = [["class", "Pick a class"], ["race", "Pick a race"], ["skills", "Pick skills"], ["look", "Your look"], ["name", "Your name"]];
+  var STEPS_STD = [["class", "Pick a class"], ["race", "Pick a race"], ["skills", "Pick skills"], ["look", "Your look"], ["name", "Your name"]];
+  // "Create your own": the player names, rolls and writes everything; the DM approves it.
+  var STEPS_CUSTOM = [["class", "Pick a class"], ["who", "Name your kind of hero"], ["roll", "Roll your scores"], ["stats", "HP, armor and skills"],
+    ["attacks", "Attacks and powers"], ["look", "Your look"], ["name", "Your name"]];
+  function steps() { return H.cls === "custom" ? STEPS_CUSTOM : STEPS_STD; }
+  var CUSTOM_C = { nick: "Your own hero", cls: "Create your own", difficulty: "You decide everything (the DM checks it)",
+    pitch: "Make up your own kind of hero. You name it, roll its scores and write its powers. The DM checks it before it plays.",
+    look: "", names: ["Juniper", "Bram", "Pepper", "Moss", "Tally", "Quince", "Wren", "Fennick"],
+    why: ["I ran away to join the show.", "The troupe found me, and I never left.", "I'm looking for someone, and the troupe goes everywhere."] };
+  var ABIL_WHAT = { str: "muscle", dex: "quick and sneaky", con: "tough", int: "smart", wis: "notices things", cha: "charm" };
   var ABIL_SHORT = { str: "Str", dex: "Dex", con: "Con", int: "Int", wis: "Wis", cha: "Cha" };
 
   var B, H, hint = "";
@@ -33,19 +42,128 @@
 
   // Only the choices go to the room; everyone works out the numbers.
   function publish() {
-    room.set("heroes/" + room.uid, {
+    var h = {
       cls: H.cls, race: H.race, level: H.level || 1, skills: H.skills, raceSkills: H.raceSkills,
       picks: H.picks || {}, name: H.name.trim(), look: H.look, why: H.why, at: room.now()
-    });
+    };
+    if (H.cls === "custom") { h.custom = customOut(); h.raceSkills = []; h.picks = {}; }
+    room.set("heroes/" + room.uid, h);
   }
 
-  function C() { return CLASSES[H.cls]; }
-  function RC() { return RACES[H.race]; }
+  function C() {
+    if (H.cls !== "custom") return CLASSES[H.cls];
+    var x = {}, k, n = H.custom && H.custom.cls.trim();
+    for (k in CUSTOM_C) x[k] = CUSTOM_C[k];
+    if (n) { x.nick = n; x.cls = n; }
+    return x;
+  }
+  function RC() { return H.cls === "custom" ? { name: (H.custom && H.custom.race.trim()) || "" } : RACES[H.race]; }
   function sheet(over) {
     var h = {}, k;
     for (k in H) h[k] = H[k];
     for (k in over || {}) h[k] = over[k];
+    if (h.cls === "custom") h.custom = customOut();
     return h.cls && h.race ? R.build(h, partyLv) : null;
+  }
+
+  /* ---------------- "create your own" ---------------- */
+  // H.custom also holds builder-only fields (place, plus2, plus1, the attack's
+  // die and bonus); customOut() is what goes to the room.
+  function newCustom() {
+    return { cls: "", race: "", rolls: null, rerolled: false, place: {}, plus2: "", plus1: "", abil: null, hpRoll: 0, hp: 0,
+      ac: 10, speed: 30, saves: [], attacks: [{ name: "", hit: 2, die: "1d6", bonus: 0, dmg: "1d6" }], powers: [] };
+  }
+  function customOut() {
+    var c = H.custom || newCustom();
+    return { cls: c.cls.trim(), race: c.race.trim(), abil: c.abil, rolls: c.rolls, rerolled: !!c.rerolled, hp: c.hp, hpRoll: c.hpRoll,
+      ac: c.ac, speed: c.speed, saves: c.saves.slice(),
+      attacks: c.attacks.map(function (a) { return { name: a.name.trim(), hit: a.hit, dmg: a.dmg }; }),
+      powers: c.powers.map(function (p) { return { name: p.name.trim(), text: p.text.trim() }; }) };
+  }
+  var L = R.LIMITS;
+  function d(n) { return 1 + Math.floor(Math.random() * n); }
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  // Scores from the placed rolls and the +2/+1; HP follows CON.
+  function cScores() {
+    var c = H.custom, out = {}, ok = !!c.rolls;
+    R.ABILS.forEach(function (a) {
+      var i = c.place[a];
+      if (typeof i !== "number" || !c.rolls) { ok = false; return; }
+      out[a] = c.rolls[i] + (c.plus2 === a ? L.bonuses[0] : 0) + (c.plus1 === a ? L.bonuses[1] : 0);
+    });
+    c.abil = ok && c.plus2 && c.plus1 && c.plus2 !== c.plus1 ? out : null;
+    c.hp = c.hpRoll && c.abil ? clamp(L.hpBase + c.hpRoll + R.mod(c.abil.con), 1, L.hpMax) : 0;
+  }
+  function placedAt(i) { var c = H.custom; return R.ABILS.filter(function (a) { return c.place[a] === i; })[0]; }
+  function whoHTML() {
+    var c = H.custom;
+    return "<h1>Name your kind of hero</h1><p>Make it up! A class is what your hero is great at. A race is what kind of person they are.</p>" +
+      '<label class="blabel" for="cCls">Class</label><input id="cCls" class="bfield" maxlength="' + L.nameMax + '" placeholder="Sky Pirate" data-cf="cls" value="' + E(c.cls) + '">' +
+      '<label class="blabel" for="cRace">Race</label><input id="cRace" class="bfield" maxlength="' + L.nameMax + '" placeholder="Cloud Fox" data-cf="race" value="' + E(c.race) + '">' +
+      '<p class="tnote">The DM checks your hero before it plays.</p>';
+  }
+  function rollHTML() {
+    var c = H.custom;
+    var out = "<h1>Roll your scores</h1><p>Each ability score is " + L.rollBase + " plus a d" + L.rollDie + ". Roll six numbers, then put each one on an ability.</p>";
+    if (!c.rolls) return out + '<button class="btn primary big" data-a="croll">Roll six numbers</button>';
+    return out + "<h2>Your numbers <small>tap one, then tap an ability</small></h2><div class=\"bchips\">" + c.rolls.map(function (v, i) {
+      var at = placedAt(i);
+      return '<button class="bchip' + (B.sel === i ? " on" : "") + (at ? " used" : "") + '" data-a="cpick" data-v="' + i + '">' + v + (at ? " <small>" + ABIL_SHORT[at] + "</small>" : "") + "</button>";
+    }).join("") + "</div>" +
+      '<div class="cabil">' + R.ABILS.map(function (a) {
+        var i = c.place[a], has = typeof i === "number", plus = (c.plus2 === a ? L.bonuses[0] : 0) + (c.plus1 === a ? L.bonuses[1] : 0);
+        return '<button class="cabrow' + (has ? " set" : "") + '" data-a="cplace" data-v="' + a + '"><b>' + ABIL_SHORT[a] + "</b><span>" + ABIL_WHAT[a] +
+          (has && plus ? " (" + c.rolls[i] + " +" + plus + ")" : "") + "</span><em>" + (has ? c.rolls[i] + plus : "?") + "</em></button>";
+      }).join("") + "</div>" +
+      "<h2>Bonus: +" + L.bonuses[0] + " on one ability</h2><div class=\"bchips\">" + R.ABILS.map(function (a) {
+        return '<button class="bchip' + (c.plus2 === a ? " on" : "") + '" data-a="cplus" data-k="plus2" data-v="' + a + '">' + ABIL_SHORT[a] + "</button>";
+      }).join("") + "</div>" +
+      "<h2>and +" + L.bonuses[1] + " on another</h2><div class=\"bchips\">" + R.ABILS.map(function (a) {
+        return '<button class="bchip' + (c.plus1 === a ? " on" : "") + '" data-a="cplus" data-k="plus1" data-v="' + a + '">' + ABIL_SHORT[a] + "</button>";
+      }).join("") + "</div>" +
+      (c.abil ? '<p class="tnote">Your scores: ' + R.ABILS.map(function (a) { return ABIL_SHORT[a] + " " + c.abil[a]; }).join(", ") + "</p>" : "") +
+      (c.rerolled ? '<p class="tnote">You rolled again once already.</p>' : '<button class="btn small" data-a="creroll">Roll all six again (only once)</button>') +
+      '<p class="bhint">' + E(hint) + "</p>";
+  }
+  function stepper(a, k, label, val, i) {
+    return '<span class="cstep"><button data-a="cstep" data-k="' + k + '" data-d="-1"' + (i != null ? ' data-i="' + i + '"' : "") + ' aria-label="' + label + ' down">−</button><b>' + val + "</b>" +
+      '<button data-a="cstep" data-k="' + k + '" data-d="1"' + (i != null ? ' data-i="' + i + '"' : "") + ' aria-label="' + label + ' up">+</button></span>';
+  }
+  function cstatsHTML() {
+    var c = H.custom, M = c.abil ? R.mod(c.abil.con) : 0, dx = c.abil ? R.mod(c.abil.dex) : 0;
+    return "<h1>HP, armor and skills</h1>" +
+      "<h2>Hit points</h2>" + (c.hpRoll ? "<p>HP <b>" + c.hp + "</b> = " + L.hpBase + " + you rolled " + c.hpRoll + " + Con bonus " + R.sign(M) + " (most is " + L.hpMax + "). You roll this once.</p>"
+        : "<p>HP is " + L.hpBase + " + a d" + L.hpDie + " + your Con bonus (" + R.sign(M) + "). You roll it once.</p><button class=\"btn primary\" data-a=\"chp\">Roll for HP</button>") +
+      '<h2>Armor Class (AC) ' + stepper("", "ac", "AC", c.ac) + "</h2><p class=\"tnote\">How hard you are to hit. No armor: 10 + Dex bonus (" + (10 + dx) + "). Leather: 11 + Dex. Chain shirt: 13 + Dex (up to +2). A shield adds 2. Most is " + L.acMax + ".</p>" +
+      '<h2>Speed ' + stepper("", "speed", "Speed", c.speed + " ft") + "</h2><p class=\"tnote\">Most people: 30 feet. Small or slow: 25.</p>" +
+      "<h2>Saving throws: pick 2 " + counter(c.saves.length, 2) + "</h2><p class=\"tnote\">What you're best at resisting (a trap, a spell, a scare).</p><div class=\"bchips\">" + R.ABILS.map(function (a) {
+        return '<button class="bchip' + (c.saves.indexOf(a) >= 0 ? " on" : "") + '" data-a="csave" data-v="' + a + '">' + ABIL_SHORT[a] + "</button>";
+      }).join("") + "</div>" +
+      "<h2>Skills: up to " + L.skillsMax + " " + counter(H.skills.length, L.skillsMax) + "</h2><p class=\"tnote\">You already know Performance (everyone in the troupe does).</p><div class=\"bchips\">" +
+      Object.keys(R.SKILLS).filter(function (k) { return R.TROUPE_SKILLS.indexOf(k) < 0; }).map(function (k) { return chip(k, H.skills.indexOf(k) >= 0, "custom"); }).join("") + "</div>" +
+      '<p class="bhint">' + E(hint) + "</p>";
+  }
+  var DICE = ["1d4", "1d6", "1d8", "1d10", "1d12", "2d4", "2d6"];
+  function attacksHTML() {
+    var c = H.custom, sm = c.abil ? R.mod(c.abil.str) : 0, dm = c.abil ? R.mod(c.abil.dex) : 0, why = R.checkCustom(customOut(), H.skills);
+    return "<h1>Attacks and powers</h1>" +
+      "<h2>Attacks</h2><p class=\"tnote\">To hit is usually your Str bonus (" + R.sign(sm) + ") or Dex bonus (" + R.sign(dm) + ") + 2 for training. Most is " + R.sign(L.hitMax) + ".</p>" +
+      c.attacks.map(function (a, i) {
+        return '<div class="catk"><input class="bfield" maxlength="' + L.powerName + '" placeholder="Grappling hook" aria-label="Attack name" data-cf="atk" data-i="' + i + '" data-k="name" value="' + E(a.name) + '">' +
+          '<div class="catk-row"><span>To hit ' + stepper("", "hit", "To hit", R.sign(a.hit), i) + "</span>" +
+          '<span>Damage <select data-cf="atk" data-i="' + i + '" data-k="die" aria-label="Damage dice">' + DICE.map(function (x) { return "<option" + (x === a.die ? " selected" : "") + ">" + x + "</option>"; }).join("") + "</select>" +
+          stepper("", "dbonus", "Damage bonus", "+" + a.bonus, i) + "</span>" +
+          (c.attacks.length > 1 ? '<button class="btn small" data-a="catkrm" data-i="' + i + '">Remove</button>' : "") + "</div></div>";
+      }).join("") +
+      (c.attacks.length < L.attacksMax ? '<button class="btn small" data-a="catkadd">Add an attack</button>' : "") +
+      "<h2>Powers <small>up to " + L.powersMax + "</small></h2><p class=\"tnote\">What makes your hero special. Keep each one small and fun: the DM checks them.</p>" +
+      c.powers.map(function (p, i) {
+        return '<div class="catk"><input class="bfield" maxlength="' + L.powerName + '" placeholder="Power name" aria-label="Power name" data-cf="pow" data-i="' + i + '" data-k="name" value="' + E(p.name) + '">' +
+          '<textarea class="bfield" maxlength="' + L.powerText + '" rows="2" placeholder="What it does" aria-label="What the power does" data-cf="pow" data-i="' + i + '" data-k="text">' + E(p.text) + "</textarea>" +
+          '<button class="btn small" data-a="cpowrm" data-i="' + i + '">Remove</button></div>';
+      }).join("") +
+      (c.powers.length < L.powersMax ? '<button class="btn small" data-a="cpowadd">Add a power</button>' : "") +
+      '<p class="bhint" id="cWhy">' + E(why) + "</p>";
   }
 
   /* ---------------- skill rules for the picking screen ---------------- */
@@ -67,7 +185,7 @@
   // Keeps picks valid after the class or race changes. With fill, tops
   // the lists back up from the class defaults (so Next works right away).
   function fixSkills(fill) {
-    if (!H.cls) return;
+    if (!H.cls || H.cls === "custom") return;
     var auto = autoSkills(), list = classList(), n = C().skillPick.n;
     H.skills = H.skills.filter(function (s, i) { return list.indexOf(s) >= 0 && auto.indexOf(s) < 0 && H.skills.indexOf(s) === i; }).slice(0, n);
     if (fill) C().skillPick.def.concat(list).forEach(function (s) {
@@ -94,22 +212,27 @@
     if (id === "race") return !!H.race;
     if (id === "skills") return !!H.cls && H.skills.length === C().skillPick.n && H.raceSkills.length === raceN() &&
       (!hasL1Expertise() || (H.picks.expertise || []).length === 2);
+    if (id === "who") return !!(H.custom.cls.trim() && H.custom.race.trim());
+    if (id === "roll") return !!H.custom.abil;
+    if (id === "stats") return !!H.custom.hp && H.custom.saves.length === 2 && H.skills.length <= L.skillsMax;
+    if (id === "attacks") return !R.checkCustom(customOut(), H.skills);
     if (id === "look") return true;
     if (id === "name") return !!H.name.trim();
     return false;
   }
-  function stepIndex() { for (var i = 0; i < STEPS.length; i++) if (STEPS[i][0] === B.step) return i; return STEPS.length; }
+  function stepIndex() { for (var i = 0; i < steps().length; i++) if (steps()[i][0] === B.step) return i; return steps().length; }
 
   /* ---------------- drawing ---------------- */
   function render(top) {
     if (B.step === "done") app.innerHTML = doneHTML();
     else {
-      var i = stepIndex(), body = { "class": classHTML, race: raceHTML, skills: skillsHTML, look: lookHTML, name: nameHTML }[B.step]();
-      app.innerHTML = '<div class="thead"><div><b>Make your hero</b><small>Step ' + (i + 1) + " of " + STEPS.length + ": " + STEPS[i][1] + "</small></div></div>" +
-        '<div class="tbar"><i style="width:' + Math.round(100 * (i + 1) / STEPS.length) + '%"></i></div>' +
+      var i = stepIndex(), ST = steps(), body = { "class": classHTML, race: raceHTML, skills: skillsHTML, look: lookHTML, name: nameHTML,
+        who: whoHTML, roll: rollHTML, stats: cstatsHTML, attacks: attacksHTML }[B.step]();
+      app.innerHTML = '<div class="thead"><div><b>Make your hero</b><small>Step ' + (i + 1) + " of " + ST.length + ": " + ST[i][1] + "</small></div></div>" +
+        '<div class="tbar"><i style="width:' + Math.round(100 * (i + 1) / ST.length) + '%"></i></div>' +
         '<div class="blay' + (H.cls ? "" : " solo") + '"><div><section class="tcard">' + body + "</section>" +
         '<div class="tnav"><button class="btn" data-a="back"' + (i ? "" : " disabled") + '>Back</button>' +
-        '<button class="btn primary big" data-a="next"' + (stepDone(B.step) ? "" : " disabled") + ">" + (i === STEPS.length - 1 ? "Finish" : "Next") + "</button></div></div>" +
+        '<button class="btn primary big" data-a="next"' + (stepDone(B.step) ? "" : " disabled") + ">" + (i === steps().length - 1 ? "Finish" : "Next") + "</button></div></div>" +
         (H.cls ? '<aside class="tcard bprev">' + previewHTML() + "</aside>" : "") + "</div>";
     }
     if (top) window.scrollTo(0, 0);
@@ -121,7 +244,8 @@
         var c = CLASSES[id];
         return '<button class="bopt' + (H.cls === id ? " on" : "") + '" data-a="cls" data-v="' + id + '"><span class="bnick">' + E(c.nick) + "</span><b>" + E(c.cls) + "</b>" +
           "<span>" + E(c.pitch) + "</span><small>" + E(c.difficulty) + "</small></button>";
-      }).join("") + "</div>";
+      }).join("") + '<button class="bopt bcustom' + (H.cls === "custom" ? " on" : "") + '" data-a="cls" data-v="custom"><span class="bnick">' + E(CUSTOM_C.nick) + "</span><b>" + E(CUSTOM_C.cls) + "</b>" +
+        "<span>" + E(CUSTOM_C.pitch) + "</span><small>" + E(CUSTOM_C.difficulty) + "</small></button></div>";
   }
 
   function bonusText(r) {
@@ -193,7 +317,10 @@
   function previewHTML() {
     var c = C(), s = sheet();
     var head = "<h2>" + E(H.name.trim() || c.nick) + "</h2><small>" + E((RC() ? RC().name + " " : "") + c.cls) + ", level " + partyLv + "</small>";
-    if (!s) return head + "<p>" + E(c.pitch) + '</p><p class="tnote">Pick a race to see your numbers.</p>';
+    if (!s) return head + "<p>" + E(c.pitch) + '</p><p class="tnote">' + (H.cls === "custom" ? "Finish the steps to see all your numbers." : "Pick a race to see your numbers.") + "</p>" +
+      (H.cls === "custom" && H.custom.abil ? '<div class="bstats babil">' + R.ABILS.map(function (a) {
+        return '<div class="bstat"><b>' + R.sign(R.mod(H.custom.abil[a])) + "</b><small>" + ABIL_SHORT[a] + " " + H.custom.abil[a] + "</small></div>";
+      }).join("") + "</div>" : "");
     return head + statsHTML(s) +
       "<b>Attacks</b><ul class=\"bmini\">" + s.attacks.map(function (a) { return "<li><span>" + E(a.name) + "</span><span>" + R.sign(a.hit) + ", " + E(a.dmg) + "</span></li>"; }).join("") + "</ul>" +
       (s.magic ? '<p class="tnote">Spell save DC ' + s.magic.dc + ", spell attack " + R.sign(s.magic.atk) + "</p>" : "") +
@@ -205,7 +332,8 @@
     return '<section class="tcard bsheet"><h1>' + E(H.name) + "</h1><p><b>" + E(s.race + " " + s.cls) + "</b>, level " + s.level + " · " + E(c.nick) + "</p>" +
       "<p>" + E(H.look || c.look) + "</p>" + (H.why ? "<p><i>" + E(H.why) + "</i></p>" : "") +
       statsHTML(s) +
-      "<h2>What you can do</h2><ul>" + s.canDo.map(function (t) { return "<li>" + t + "</li>"; }).join("") + "</ul>" +
+      (H.cls === "custom" ? '<p class="tnote"><b>The DM checks your hero</b> before it plays. Your app shows "Waiting for the DM" until then.</p>' : "") +
+      (s.canDo.length ? "<h2>What you can do</h2><ul>" + s.canDo.map(function (t) { return "<li>" + t + "</li>"; }).join("") + "</ul>" : "") +
       "<h2>Attacks</h2><ul class=\"bmini\">" + s.attacks.map(function (a) { return "<li><span><b>" + E(a.name) + "</b> <small>" + E(a.note) + "</small></span><span>" + R.sign(a.hit) + " to hit, " + E(a.dmg) + "</span></li>"; }).join("") + "</ul>" +
       (s.magic ? "<p>Spell save DC <b>" + s.magic.dc + "</b>, spell attack <b>" + R.sign(s.magic.atk) + "</b>, spell slots: <b>" + (s.magic.slots[1] || 0) + "</b> per day.</p>" : "") +
       "<h2>Powers</h2>" + s.powers.map(function (p) {
@@ -213,8 +341,8 @@
       }).join("") +
       "<h2>Skills</h2><ul class=\"bmini\">" + s.skills.map(function (k) { return "<li><span>" + E(k[0]) + "</span><span>" + R.sign(k[1]) + "</span></li>"; }).join("") + "</ul>" +
       (s.traits.length ? "<h2>Traits</h2>" + s.traits.map(function (t) { return '<div class="bpow"><b>' + E(t[0]) + "</b><br>" + t[1] + "</div>"; }).join("") : "") +
-      "<h2>Gear</h2><p>" + E(s.gear) + "</p></section>" + troupeHTML() +
-      '<section class="tcard"><h2>Change something</h2><div class="bedit">' + STEPS.map(function (st) {
+      (s.gear ? "<h2>Gear</h2><p>" + E(s.gear) + "</p>" : "") + "</section>" + troupeHTML() +
+      '<section class="tcard"><h2>Change something</h2><div class="bedit">' + steps().map(function (st) {
         return '<button class="btn" data-a="go" data-v="' + st[0] + '">' + E(st[1].replace("Pick ", "")) + "</button>";
       }).join("") + '</div><div class="actions"><a class="btn primary big" href="player.html?code=' + E(room.code) + '">Start playing</a><a class="btn" href="player-tutorial.html">Learn how to play</a>' +
       '<button class="btn small danger" data-a="reset">Start a new hero</button></div></section>';
@@ -245,12 +373,51 @@
     var v = t.getAttribute("data-v");
     switch (t.getAttribute("data-a")) {
       case "cls":
-        if (H.cls !== v) { H.cls = v; H.skills = []; H.raceSkills = []; H.picks = {}; H.look = ""; H.why = ""; fixSkills(true); }
+        if (H.cls !== v) {
+          var wasCustom = H.cls === "custom";
+          H.cls = v; H.skills = []; H.raceSkills = []; H.picks = {}; H.look = ""; H.why = "";
+          if (v === "custom") { H.race = "custom"; H.custom = H.custom || newCustom(); }
+          else { if (wasCustom) H.race = ""; fixSkills(true); }
+        }
         break;
+      case "croll": case "creroll":
+        if (t.getAttribute("data-a") === "creroll") {
+          if (H.custom.rerolled) return;
+          if (!t.getAttribute("data-armed")) { t.setAttribute("data-armed", "1"); t.classList.add("armed"); t.textContent = "Tap again: roll all six again (you can't go back)"; return; }
+          H.custom.rerolled = true;
+        } else if (H.custom.rolls) return;
+        H.custom.rolls = [0, 0, 0, 0, 0, 0].map(function () { return L.rollBase + d(L.rollDie); });
+        H.custom.place = {}; B.sel = null; cScores(); hint = "";
+        break;
+      case "cpick": B.sel = +v; hint = ""; break;
+      case "cplace":
+        if (typeof B.sel !== "number") { hint = "Tap one of your numbers first."; break; }
+        var c0 = H.custom, prevAt = placedAt(B.sel), mine = c0.place[v];
+        if (prevAt) { if (typeof mine === "number") c0.place[prevAt] = mine; else delete c0.place[prevAt]; }
+        c0.place[v] = B.sel; B.sel = null; hint = ""; cScores();
+        break;
+      case "cplus":
+        var k0 = t.getAttribute("data-k"), other = k0 === "plus2" ? "plus1" : "plus2";
+        H.custom[k0] = v; if (H.custom[other] === v) H.custom[other] = ""; cScores();
+        break;
+      case "chp": if (!H.custom.hpRoll && H.custom.abil) { H.custom.hpRoll = d(L.hpDie); cScores(); } else if (!H.custom.abil) hint = "Roll your scores first."; break;
+      case "cstep":
+        var ck = t.getAttribute("data-k"), dd = +t.getAttribute("data-d"), ci = +t.getAttribute("data-i"), c1 = H.custom;
+        if (ck === "ac") c1.ac = clamp(c1.ac + dd, L.acMin, L.acMax);
+        if (ck === "speed") c1.speed = clamp(c1.speed + 5 * dd, L.speedMin, L.speedMax);
+        if (ck === "hit") c1.attacks[ci].hit = clamp(c1.attacks[ci].hit + dd, L.hitMin, L.hitMax);
+        if (ck === "dbonus") { var at0 = c1.attacks[ci]; at0.bonus = clamp(at0.bonus + dd, 0, 4); at0.dmg = at0.die + (at0.bonus ? "+" + at0.bonus : ""); }
+        break;
+      case "csave": toggle(H.custom.saves, v, 2); break;
+      case "catkadd": if (H.custom.attacks.length < L.attacksMax) H.custom.attacks.push({ name: "", hit: 2, die: "1d6", bonus: 0, dmg: "1d6" }); break;
+      case "catkrm": if (H.custom.attacks.length > 1) H.custom.attacks.splice(+t.getAttribute("data-i"), 1); break;
+      case "cpowadd": if (H.custom.powers.length < L.powersMax) H.custom.powers.push({ name: "", text: "" }); break;
+      case "cpowrm": H.custom.powers.splice(+t.getAttribute("data-i"), 1); break;
       case "race": H.race = v; fixSkills(true); break;
       case "skill":
         var g = t.getAttribute("data-g");
-        if (g === "cls") {
+        if (g === "custom") toggle(H.skills, v, L.skillsMax);
+        else if (g === "cls") {
           var wasBonus = H.raceSkills.indexOf(v) >= 0;
           toggle(H.skills, v, C().skillPick.n);
           if (wasBonus && H.skills.indexOf(v) >= 0) hint = v + " moved to your " + C().cls + " skills. Pick another " + RC().name + " bonus skill.";
@@ -264,10 +431,10 @@
       case "next":
         if (!stepDone(B.step)) return;
         if (B.step === "look" && !H.look) H.look = C().look;
-        B.step = stepIndex() < STEPS.length - 1 ? STEPS[stepIndex() + 1][0] : "done";
+        B.step = stepIndex() < steps().length - 1 ? steps()[stepIndex() + 1][0] : "done";
         if (B.step === "done") publish();
         hint = ""; save(); render(true); return;
-      case "back": B.step = STEPS[Math.max(0, stepIndex() - 1)][0]; hint = ""; save(); render(true); return;
+      case "back": B.step = steps()[Math.max(0, stepIndex() - 1)][0]; hint = ""; save(); render(true); return;
       case "go": B.step = v; save(); render(true); return;
       case "reset":
         if (!t.getAttribute("data-armed")) { t.setAttribute("data-armed", "1"); t.classList.add("armed"); t.textContent = "Tap again to start over"; return; }
@@ -281,6 +448,17 @@
   });
   // Typing saves without redrawing, so the text box keeps its place.
   document.addEventListener("input", function (e) {
+    var cf = e.target.getAttribute && e.target.getAttribute("data-cf");
+    if (cf) {
+      var c = H.custom, i = +e.target.getAttribute("data-i"), k = e.target.getAttribute("data-k"), val = e.target.value;
+      if (cf === "cls" || cf === "race") c[cf] = val;
+      if (cf === "atk") { c.attacks[i][k] = val; if (k === "die") c.attacks[i].dmg = val + (c.attacks[i].bonus ? "+" + c.attacks[i].bonus : ""); }
+      if (cf === "pow") c.powers[i][k] = val;
+      save();
+      var nb0 = app.querySelector('[data-a="next"]'); if (nb0) nb0.disabled = !stepDone(B.step);
+      var why = app.querySelector("#cWhy"); if (why) why.textContent = R.checkCustom(customOut(), H.skills);
+      return;
+    }
     var f = e.target.getAttribute && e.target.getAttribute("data-f");
     if (!f) return;
     H[f] = e.target.value;
@@ -292,14 +470,28 @@
     if (f === "name") { var h = app.querySelector(".bprev h2"); if (h) h.textContent = H.name.trim() || C().nick; }
   });
 
+  // The DM may have changed a custom hero while approving it: keep their version here,
+  // so changing something later doesn't undo it.
+  function adopt(v) {
+    if (!v || v.cls !== "custom" || H.cls !== "custom" || !v.custom || R.checkCustom(v.custom, v.skills)) return;
+    var c = H.custom, x = v.custom;
+    ["cls", "race", "abil", "hp", "ac", "speed"].forEach(function (k) { c[k] = x[k]; });
+    c.saves = x.saves.slice(); H.skills = (v.skills || []).slice();
+    c.attacks = x.attacks.map(function (a) { var m = /^(\d+d\d+)(?:\+(\d))?$/.exec(a.dmg) || [];
+      return { name: a.name, hit: a.hit, die: m[1] || a.dmg, bonus: +(m[2] || 0), dmg: a.dmg }; });
+    c.powers = (x.powers || []).map(function (p) { return { name: p.name, text: p.text }; });
+    if (typeof v.name === "string") H.name = v.name;
+    save(); render();
+  }
   function start(r) {
     room = r;
     load();
-    if (B.step === "done" && !(H.cls && H.race && H.name)) B.step = "class";   // a broken save: start again
+    if (H.cls === "custom" && !H.custom) H.custom = newCustom();
+    if (B.step === "done" && !(H.cls && H.race && H.name && sheet())) B.step = "class";   // a broken save: start again
     fixSkills(false);
     render();
     // A finished hero arriving in a new room (the next town) joins it straight away.
-    if (B.step === "done") room.once("heroes/" + room.uid).then(function (v) { if (!v) publish(); });
+    if (B.step === "done") room.once("heroes/" + room.uid).then(function (v) { if (!v) publish(); else adopt(v); });
     room.on("heroes", function (v) { troupe = v || {}; if (B.step === "done") render(); });
     // The party's level, set by the DM (a hero joining the next town starts at it).
     room.on("meta", function (v) { var l = v && v.level; partyLv = l === 2 || l === 3 ? l : 1; render(); });

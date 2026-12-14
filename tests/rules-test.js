@@ -198,5 +198,52 @@ window.rulesTest = function () {
   eq("junk class gives no sheet", R.build({ cls: "constructor", race: "elf" }), null);
   eq("junk skills ignored", skillMap(R.build({ cls: "bard", race: "elf", skills: ["toString"] }))["toString"], undefined);
 
+  // ---- "Create your own" heroes ----
+  function cust(over) {
+    var c = { cls: "Sky Pirate", race: "Cloud Fox", abil: { str: 10, dex: 16, con: 14, int: 12, wis: 9, cha: 13 },
+      rolls: [2, 8, 6, 4, 1, 5], rerolled: false, hp: 11, ac: 14, speed: 30, saves: ["dex", "cha"],
+      attacks: [{ name: "Hook", hit: 5, dmg: "1d6+3" }], powers: [{ name: "Gust", text: "Jump <b>twice</b> as far." }] };
+    Object.keys(over || {}).forEach(function (k) { c[k] = over[k]; });
+    return { cls: "custom", race: "custom", skills: ["Stealth", "Acrobatics"], name: "Test", custom: c };
+  }
+  var cs = R.build(cust(), 1);
+  if (!cs) errs.push("custom hero gave no sheet: " + R.checkCustom(cust().custom, cust().skills));
+  else {
+    eq("custom names", [cs.cls, cs.race, cs.nick], ["Sky Pirate", "Cloud Fox", "Made from scratch"]);
+    eq("custom hp/ac/speed/init", [cs.hp, cs.ac, cs.speed, cs.init], [11, 14, 30, 3]);
+    eq("custom skills (with Performance)", skillMap(cs), { "Stealth": 5, "Acrobatics": 5, "Performance": 3 });
+    eq("custom saves", cs.saves, ["dex", "cha"]);
+    eq("custom attack", [cs.attacks[0].name, cs.attacks[0].hit, cs.attacks[0].dmg], ["Hook", 5, "1d6+3"]);
+    has("custom power text escaped", cs.powers[0].text, "&lt;b&gt;twice");
+    eq("custom level 3 hp", R.build(cust(), 3).hp, 11 + 2 * 6);
+    eq("custom low CON still gains 1 hp a level", R.build(cust({ abil: { str: 10, dex: 16, con: 8, int: 12, wis: 9, cha: 13 } }), 2).hp, 11 + 3);
+  }
+  // over the limits, or junk: no sheet, and a reason in words
+  [["score 18", { abil: { str: 18, dex: 16, con: 14, int: 12, wis: 9, cha: 13 } }],
+   ["score 7", { abil: { str: 7, dex: 16, con: 14, int: 12, wis: 9, cha: 13 } }],
+   ["total 88", { abil: { str: 17, dex: 17, con: 17, int: 17, wis: 10, cha: 10 } }],
+   ["hp 15", { hp: 15 }], ["ac 19", { ac: 19 }], ["speed 45", { speed: 45 }], ["speed 33", { speed: 33 }],
+   ["one save", { saves: ["dex"] }], ["same save twice", { saves: ["dex", "dex"] }], ["made-up save", { saves: ["dex", "luck"] }],
+   ["to hit +6", { attacks: [{ name: "Hook", hit: 6, dmg: "1d6" }] }],
+   ["3d6 damage", { attacks: [{ name: "Hook", hit: 3, dmg: "3d6" }] }], ["d20 damage", { attacks: [{ name: "Hook", hit: 3, dmg: "1d20" }] }],
+   ["+5 damage", { attacks: [{ name: "Hook", hit: 3, dmg: "1d6+5" }] }], ["no attacks", { attacks: [] }],
+   ["4 attacks", { attacks: [1, 2, 3, 4].map(function () { return { name: "a", hit: 1, dmg: "1d4" }; }) }],
+   ["5 powers", { powers: [1, 2, 3, 4, 5].map(function () { return { name: "p", text: "t" }; }) }],
+   ["blank class", { cls: "  " }], ["long race", { race: "xxxxxxxxxxxxxxxxxxxxxxxxx" }],
+   ["power with no text", { powers: [{ name: "p", text: "" }] }], ["text hp", { hp: "11" }]].forEach(function (t) {
+    checks++;
+    var h = cust(t[1]);
+    if (R.build(h, 1)) errs.push("custom over the limit still built: " + t[0]);
+    if (!R.checkCustom(h.custom, h.skills)) errs.push("custom over the limit had no reason: " + t[0]);
+  });
+  var many = cust(); many.skills = ["Stealth", "Arcana", "History", "Insight", "Nature"];
+  eq("5 skills refused", R.build(many, 1), null);
+  var fake = cust(); fake.skills = ["Flying"];
+  eq("made-up skill refused", R.build(fake, 1), null);
+  [{ cls: "custom" }, { cls: "custom", race: "custom", custom: "x" }, { cls: "custom", custom: { abil: null } }].forEach(function (h, i) {
+    checks++;
+    try { if (R.build(h, 1)) errs.push("custom junk " + i + " built"); } catch (e) { errs.push("custom junk " + i + " crashed: " + e.message); }
+  });
+
   return { checks: checks, combos: combos, errCount: errs.length, errors: errs.slice(0, 40) };
 };

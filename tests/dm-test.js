@@ -368,8 +368,49 @@ window.dmTest = function () {
     return room.once("kick/zmoveB").then(function (t) { if (t) errs.push("Delete left the send-out time behind"); });
     if (!modalHidden()) errs.push("sheet still open after Remove");
   }).then(function () {
+    // ---- a hero made from scratch: review, send back, edit, approve ----
+    tab("table");
+    room.set("heroes/zcustT", { cls: "custom", race: "custom", level: 1, skills: ["Stealth"], name: "Zed Custom", look: "", why: "", at: room.now(),
+      custom: { cls: "Sky Pirate", race: "Cloud Fox", abil: { str: 11, dex: 16, con: 13, int: 10, wis: 9, cha: 13 }, rolls: [13, 13, 11, 10, 9, 11], rerolled: false,
+        hp: 11, hpRoll: 5, ac: 15, speed: 30, saves: ["dex", "cha"], attacks: [{ name: "Hook", hit: 5, dmg: "2d6+4" }], powers: [{ name: "Gust", text: "Jump far." }] } });
+    return until(function () { return q('[data-a="review"][data-u="zcustT"]'); });
+  }).then(function () {
+    if (!q('[data-a="review"][data-u="zcustT"]')) errs.push("no Review box for a custom hero");
+    if (S().D.heroes.zcustT && q(".qhp") && q(".qhp").textContent.indexOf("Zed Custom") >= 0) errs.push("unapproved custom hero is in the party");
+    if (!card("review")) errs.push("no coaching card for a custom hero");
+    click('[data-a="review"][data-u="zcustT"]');
+    var ty = function (id, v) { var e = q("#" + id); e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); };
+    ty("rvAD0", "3d6");
+    if (!q("#rvOk").disabled) errs.push("Approve on with damage over the limit");
+    ty("rvAD0", "1d8+2");
+    if (q("#rvOk").disabled) errs.push("Approve off with good numbers: " + q("#rvWhy").textContent);
+    bad("review form");
+    q("#rvNote").value = "Smaller hook please";
+    click('[data-a="revback"]');
+    return wait(150);
+  }).then(function () {
+    var a = S().D.approved.zcustT;
+    if (!a || a.ok !== false || a.note !== "Smaller hook please" || a.at !== S().D.heroes.zcustT.at) errs.push("Send back wrote " + JSON.stringify(a));
+    if (!modalHidden()) errs.push("review still open after Send back");
+    click('[data-a="review"][data-u="zcustT"]');
+    var e = q("#rvAD0"); e.value = "1d8+2"; e.dispatchEvent(new Event("input", { bubbles: true }));
+    click("#rvOk");
+    return wait(150);
+  }).then(function () {
+    var h = S().D.heroes.zcustT, a = S().D.approved.zcustT;
+    if (!a || a.ok !== true || a.at !== h.at) errs.push("Approve didn't match the hero version");
+    if (h.custom.attacks[0].dmg !== "1d8+2") errs.push("the DM's edit wasn't saved: " + h.custom.attacks[0].dmg);
+    if (q('[data-a="review"][data-u="zcustT"]')) errs.push("Review box still there after Approve");
+    if (q(".qhp").textContent.indexOf("Zed Custom") < 0) errs.push("approved custom hero not in the party");
+    // the player changes it: needs a look again
+    var nh = JSON.parse(JSON.stringify(h)); nh.at = room.now() + 1; nh.custom.ac = 16;
+    room.set("heroes/zcustT", nh);
+    return wait(150);
+  }).then(function () {
+    if (!q('[data-a="review"][data-u="zcustT"]')) errs.push("a changed custom hero didn't need approval again");
+  }).then(function () {
     // ---- clean up ----
-    ["zmoveA", "zmoveB", "zmoveC"].forEach(function (k) { ["heroes/", "hp/", "notes/", "players/", "sheets/", "kick/"].forEach(function (p) { room.remove(p + k); }); });
+    ["zmoveA", "zmoveB", "zmoveC", "zcustT"].forEach(function (k) { ["heroes/", "hp/", "notes/", "players/", "sheets/", "kick/", "approved/"].forEach(function (p) { room.remove(p + k); }); });
     ["clues/zjunk", "notes/" + u0 + "/zjunk", "rolls/zjunk", "heroes/zjunk", "handouts/zjunk"].forEach(function (p) { room.remove(p); });
     room.set("dm/notes", notesBefore);
     room.update("meta", { level: lvBefore || null });

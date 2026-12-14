@@ -41,12 +41,12 @@
         "heroes": {
           ".read": "auth != null",
           "$uid": {
-            ".validate": "newData.hasChildren(['cls', 'race', 'name', 'at'])",
+            ".validate": "newData.hasChildren(['cls', 'race', 'name', 'at']) && (newData.child('cls').val() === 'custom') === (newData.child('race').val() === 'custom') && (newData.child('cls').val() === 'custom') === newData.child('custom').exists() && (newData.child('cls').val() !== 'custom' || !newData.child('skills/4').exists()) && (newData.child('cls').val() !== 'custom' || newData.child('at').val() >= now - 60000 || root.child('dms/' + auth.uid).val() === true)",
             "cls": {
-              ".validate": "newData.isString() && newData.val().matches(/^(bard|monk|fighter|ranger|rogue|cleric)$/)"
+              ".validate": "newData.isString() && newData.val().matches(/^(bard|monk|fighter|ranger|rogue|cleric|custom)$/)"
             },
             "race": {
-              ".validate": "newData.isString() && newData.val().matches(/^(human|half-elf|elf|dwarf|halfling|gnome|dragonborn|half-orc|tiefling)$/)"
+              ".validate": "newData.isString() && newData.val().matches(/^(human|half-elf|elf|dwarf|halfling|gnome|dragonborn|half-orc|tiefling|custom)$/)"
             },
             "level": {
               ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 3 && newData.val() % 1 === 0"
@@ -87,6 +87,99 @@
             },
             "at": {
               ".validate": "newData.isNumber() && newData.val() > 1700000000000 && newData.val() <= now + 60000"
+            },
+            "custom": {
+              ".validate": "newData.hasChildren(['cls', 'race', 'abil', 'hp', 'ac', 'speed', 'saves', 'attacks'])",
+              "cls": {
+                ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 24"
+              },
+              "race": {
+                ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 24"
+              },
+              "abil": {
+                ".validate": "newData.hasChildren(['str', 'dex', 'con', 'int', 'wis', 'cha']) && newData.child('str').val() + newData.child('dex').val() + newData.child('con').val() + newData.child('int').val() + newData.child('wis').val() + newData.child('cha').val() <= 87",
+                "str": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 8 && newData.val() <= 17"
+                },
+                "dex": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 8 && newData.val() <= 17"
+                },
+                "con": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 8 && newData.val() <= 17"
+                },
+                "int": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 8 && newData.val() <= 17"
+                },
+                "wis": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 8 && newData.val() <= 17"
+                },
+                "cha": {
+                  ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 8 && newData.val() <= 17"
+                },
+                "$other": {
+                  ".validate": false
+                }
+              },
+              "rolls": {
+                "$i": {
+                  ".validate": "$i.matches(/^[0-5]$/) && newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 30"
+                }
+              },
+              "rerolled": {
+                ".validate": "newData.isBoolean()"
+              },
+              "hpRoll": {
+                ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 6"
+              },
+              "hp": {
+                ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 14"
+              },
+              "ac": {
+                ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 10 && newData.val() <= 18"
+              },
+              "speed": {
+                ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 20 && newData.val() <= 40 && newData.val() % 5 === 0"
+              },
+              "saves": {
+                ".validate": "newData.hasChildren(['0', '1']) && newData.child('0').val() !== newData.child('1').val()",
+                "$i": {
+                  ".validate": "$i.matches(/^[01]$/) && newData.isString() && newData.val().matches(/^(str|dex|con|int|wis|cha)$/)"
+                }
+              },
+              "attacks": {
+                "$i": {
+                  ".validate": "$i.matches(/^[0-2]$/) && newData.hasChildren(['name', 'hit', 'dmg'])",
+                  "name": {
+                    ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 30"
+                  },
+                  "hit": {
+                    ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= -2 && newData.val() <= 5"
+                  },
+                  "dmg": {
+                    ".validate": "newData.isString() && newData.val().matches(/^[12]d(4|6|8|10|12)([+-][0-4])?$/)"
+                  },
+                  "$other": {
+                    ".validate": false
+                  }
+                }
+              },
+              "powers": {
+                "$i": {
+                  ".validate": "$i.matches(/^[0-3]$/) && newData.hasChildren(['name', 'text'])",
+                  "name": {
+                    ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 30"
+                  },
+                  "text": {
+                    ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 200"
+                  },
+                  "$other": {
+                    ".validate": false
+                  }
+                }
+              },
+              "$other": {
+                ".validate": false
+              }
             },
             "$other": {
               ".validate": false
@@ -307,6 +400,24 @@
           "$uid": {
             ".read": "auth != null && auth.uid === $uid || root.child('dms/' + auth.uid).val() === true",
             ".validate": "newData.isNumber() && newData.val() > 1700000000000 && newData.val() <= now + 60000"
+          }
+        },
+        "approved": {
+          ".read": "auth != null",
+          "$uid": {
+            ".validate": "newData.hasChildren(['at', 'ok'])",
+            "at": {
+              ".validate": "newData.isNumber() && newData.val() > 1700000000000 && newData.val() <= now + 60000"
+            },
+            "ok": {
+              ".validate": "newData.isBoolean()"
+            },
+            "note": {
+              ".validate": "newData.isString() && newData.val().length <= 300"
+            },
+            "$other": {
+              ".validate": false
+            }
           }
         },
         "$other": {

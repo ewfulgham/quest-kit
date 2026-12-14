@@ -30,17 +30,24 @@
   dm.tab = dm.tab || "table"; dm.step = dm.step || 1; dm.readP = dm.readP || {}; dm.coach = dm.coach || { off: false, never: {} };
   function saveDm() { OP.Store.set(KEY, dm); }
 
-  var room = null, offs = [], D = { meta: null, heroes: {}, hp: {}, sheets: {}, players: {}, rolls: {}, combat: {}, dm: {}, clues: {}, notes: {}, handouts: {} };
+  var room = null, offs = [], D = { meta: null, heroes: {}, hp: {}, sheets: {}, players: {}, rolls: {}, combat: {}, dm: {}, clues: {}, notes: {}, handouts: {}, approved: {} };
   var view = $("#view"), modal = $("#modal"), openSheet = null, roomBox = false;
 
   /* ---------- reading the room ---------- */
   function heroIds() {
-    return Object.keys(D.heroes).filter(function (u) { return sheetOf(u); })
+    return Object.keys(D.heroes).filter(function (u) { return sheetOf(u) && ready(u); })
       .sort(function (a, b) { return heroName(a).localeCompare(heroName(b)); });
   }
   // The party's level (meta.level, 1-3). Everyone levels up together.
   function partyLevel() { var l = D.meta && D.meta.level; return l === 2 || l === 3 ? l : 1; }
   function sheetOf(u) { return D.heroes[u] ? OP.Rules.build(D.heroes[u], partyLevel()) : null; }
+  // Heroes made from scratch play once the DM approves them (OP.Rules.ready).
+  function ready(u) { return OP.Rules.ready(D.heroes[u], D.approved[u]); }
+  function sentBack(u) { var a = D.approved[u], h = D.heroes[u]; return !!(a && h && a.ok === false && a.at === h.at); }
+  function toReview() {
+    return Object.keys(D.heroes).filter(function (u) { return D.heroes[u] && D.heroes[u].cls === "custom" && !ready(u); })
+      .sort(function (a, b) { return (D.heroes[a].at || 0) - (D.heroes[b].at || 0); });
+  }
   function levelUp() {
     // Up a level, then a full rest so the new max HP and slots start full.
     room.update("meta", { level: Math.min(3, partyLevel() + 1) });
@@ -119,6 +126,22 @@
       return room;
     });
   }
+  // Go to a room the DM already made, by its code. Checks it exists first,
+  // so a typo doesn't make an empty room. Doesn't open or close it.
+  function goRoom(code, err) {
+    code = OP.Sync.cleanCode(code);
+    var say = function (m) { var el = $(err); if (el) el.textContent = m; };
+    if (code.length !== OP.Sync.CODE_LEN) { say("A room code is 6 letters."); return Promise.reject(new Error("bad code")); }
+    if (room && room.code === code) { closeModal(); return Promise.resolve(room); }
+    say("Looking for room " + code + "...");
+    return OP.Sync.open(code).then(function (r) {
+      return r.once("meta").then(function (m) { r.close(); return m; }, function (e) { r.close(); throw e; });
+    }).then(function (m) {
+      if (!m) { say("No game with the code " + code + ". Check the letters."); throw new Error("no room"); }
+      closeModal();
+      return use(code);
+    }, function (e) { say("Couldn't open room " + code + " (" + (e && (e.code || e.message) || "error") + ")."); throw e; });
+  }
   function openRoom() { return room.update("meta", { open: true, created: (D.meta && D.meta.created) || room.now() }); }
   function newGame() {
     var lv = partyLevel();     // the party keeps its level in the next town
@@ -175,11 +198,11 @@
       : '<div class="dmempty"><p>No heroes yet.</p><p>Players open the player app and type <b class="dmcode">' + E(room.code) + "</b></p>" +
         (open ? "" : '<p class="dmerr">The room is closed, so nobody can join. <button class="btn small" data-a="open">Open it</button></p>') + "</div>";
     return '<div class="qtable"><div class="qgrid">' +
-      '<section class="qsec"><div class="qsec-h"><h3>Party</h3>' + stepHTML() + "</div>" + claimsHTML() + party +
+      '<section class="qsec"><div class="qsec-h"><h3>Party</h3>' + stepHTML() + "</div>" + claimsHTML() + reviewsHTML() + party +
       (ids.length && !fight() ? '<div class="dmrest"><button class="btn" data-a="restall" id="restAll">Long rest for everyone</button>' +
         '<span class="muted small">Full HP, spell slots and powers back. After a night\'s sleep, not in the middle of things.</span></div>' +
         '<div class="dmrest">' + levelBtn("T") + '<span class="muted small">Party level ' + partyLevel() + ". Level up at the end of a story (" + (partyLevel() >= 3 ? "3 is the top level for now" : "it includes a long rest") + ").</span></div>" : "") + "</section>" +
-      '<section class="qsec"><div class="qsec-h"><h3>Players\' rolls</h3></div>' + rollsHTML() + "</section>" +
+      '<section class="qsec"><div class="qsec-h"><h3>Players\' rolls</h3>' + (Object.keys(D.rolls).length ? '<button class="btn small" data-a="clearrolls">Clear rolls</button>' : "") + "</div>" + rollsHTML() + "</section>" +
       "</div></div>";
   }
   function stepHTML() {
@@ -540,6 +563,7 @@
     },
     ko: function (n) { return "<b>" + E(n) + " is knocked out</b>, not dead: nobody dies in this game. Describe them dazed on the floor. A friend can heal them now; otherwise they wake at 1 HP after the fight. Their turns are skipped until then."; },
     fightend: function () { return "<b>The fight's over.</b> Give everyone a breath: describe the scene, then let them search the place or talk to whoever is left."; },
+    review: function (n) { return "<b>" + E(n) + " was made from scratch.</b> Tap Review on the Table tab. Fix anything too strong, then approve it, or send it back with a note."; },
     claim: function (n) { return "<b>A new device says it's " + E(n) + ".</b> Say yes or no on the Table tab. Yes moves the hero, HP and notes to that device."; },
     note: function (n) { return "<b>Secret note from " + E(n) + ".</b> It's on the Notes tab. Answer quietly, or use it in the story. If it's a sneaky plan, ask for a roll when they try it."; },
     quiet: function (n) { return "<b>" + E(n) + "</b> hasn't rolled anything for a while. Try asking them directly: \"" + E(n) + ", what is your hero doing?\""; }
@@ -570,6 +594,9 @@
   // What changed in the room: the moments a tip is for.
   function watch(p, old, v) {
     if (!live) return;
+    if (p === "heroes") {   // a new custom hero, or a new version of one: it needs a look
+      toReview().forEach(function (u) { if ((!old[u] || old[u].at !== D.heroes[u].at) && !sentBack(u)) coach("review", TIPS.review(heroName(u))); });
+    }
     if (p === "players") {
       claims().forEach(function (k) { if (!(old[k] && old[k].claim)) coach("claim", TIPS.claim(heroName(D.players[k].claim))); });
     }
@@ -615,7 +642,7 @@
     modal.innerHTML = '<div class="modal-box' + (wide ? " wide" : "") + '"><button class="modal-x" data-a="closemodal" aria-label="Close">&times;</button>' + html + "</div>";
     modal.hidden = false;
   }
-  function closeModal() { modal.hidden = true; modal.innerHTML = ""; openSheet = null; roomBox = false; }
+  function closeModal() { modal.hidden = true; modal.innerHTML = ""; openSheet = null; roomBox = false; reviewing = null; }
 
   function roomModal() {
     var open = !!(D.meta && D.meta.open);
@@ -626,6 +653,9 @@
       '<div class="actions">' + (open ? '<button class="btn danger" data-a="close">Close the room</button>' : '<button class="btn primary" data-a="open">Open the room</button>') +
       '<button class="btn" data-a="newgame" id="newGameBtn">Start a new game (next town)</button></div>' +
       '<p class="muted small">A new game gets a new code. Heroes carry over: each player types the new code and their hero comes along, at the same party level.</p>' +
+      '<h3>Go to another room</h3><p class="muted small">Type the code of a game you already made. This room stays as it is.</p>' +
+      '<div class="row dmjoin"><input id="goCode" maxlength="6" placeholder="ABCDEF" aria-label="Room code to go to">' +
+      '<button class="btn" data-a="goroom">Go</button></div><p id="goErr" class="dmerr"></p>' +
       '<p class="muted small">' + (F ? "Live: synced through Firebase. Signed in as the DM. " + '<button class="btn small" data-a="signout" id="signOutBtn">Sign out</button>'
         : "Test mode: only tabs in this browser share the room.") + "</p></div>");
   }
@@ -639,7 +669,8 @@
       var max = s.magic.slots[lv], u2 = +(used.slots && used.slots[lv]) || 0;
       return "Level " + lv + ": " + Math.max(0, max - u2) + " of " + max + " left";
     }) : [];
-    var html = "<h2>" + E(heroName(u)) + '</h2><p class="muted">' + E(s.nick + " · " + s.race + " " + s.cls + " · Level " + s.level) + "</p>" +
+    var html = "<h2>" + E(heroName(u)) + '</h2><p class="muted">' + E(s.nick + " · " + s.race + " " + s.cls + " · Level " + s.level) +
+      (s.custom ? ' <button class="btn small" data-a="review" data-u="' + E(u) + '">Edit</button>' : "") + "</p>" +
       '<div class="dmsheet-top"><span>HP <b>' + h.hp + "/" + h.max + "</b></span><span>AC <b>" + s.ac + "</b></span><span>Speed <b>" + s.speed + "</b></span><span>Initiative <b>" + OP.sgn(s.init) + "</b></span><span>Notices <b>" + passive(s) + "</b></span></div>" +
       '<div class="dmabil">' + OP.Rules.ABILS.map(function (k) {
         var save = s.saves.indexOf(k) >= 0;
@@ -668,6 +699,92 @@
       return typeof c === "string" && k !== c && D.heroes[c] && !D.heroes[k];
     });
   }
+  /* ---------- custom heroes: review, edit, approve or send back ---------- */
+  function reviewsHTML() {
+    return toReview().map(function (u) {
+      var c = D.heroes[u].custom || {}, back = sentBack(u);
+      return '<div class="dmclaim' + (back ? " dmback" : "") + '"><p><b>' + (back ? "Sent back to " : "New custom hero: ") + E(heroName(u)) + "</b>" +
+        (typeof c.race === "string" && typeof c.cls === "string" ? ", " + E(c.race + " " + c.cls) : "") + (back ? ". Waiting for them to change it." : ". Check it before it plays.") + "</p>" +
+        '<button class="btn ' + (back ? "" : "primary ") + 'small" data-a="review" data-u="' + E(u) + '">Review</button></div>';
+    }).join("");
+  }
+  var reviewing = null;
+  function reviewModal(u) {
+    var h = D.heroes[u]; if (!h || h.cls !== "custom") return;
+    var c = h.custom && typeof h.custom === "object" ? h.custom : {}, R = OP.Rules, L = R.LIMITS;
+    var ab = c.abil || {}, skills = Array.isArray(h.skills) ? h.skills : [], saves = Array.isArray(c.saves) ? c.saves : [];
+    var atk = Array.isArray(c.attacks) ? c.attacks.slice(0, L.attacksMax) : [], pw = Array.isArray(c.powers) ? c.powers.slice(0, L.powersMax) : [];
+    while (atk.length < L.attacksMax) atk.push({ name: "", hit: 0, dmg: "" });
+    while (pw.length < L.powersMax) pw.push({ name: "", text: "" });
+    var v = function (x) { return E(x == null ? "" : String(x)); };
+    var num = function (id, val, lo, hi, label) { return '<label>' + label + '<input type="number" id="' + id + '" min="' + lo + '" max="' + hi + '" value="' + v(val) + '"></label>'; };
+    reviewing = u; openSheet = null; roomBox = false;
+    showModal('<div class="dmrev" id="revForm"><h2>Review: ' + E(heroName(u)) + '</h2><p class="muted">Made from scratch. Change anything, then approve it or send it back with a note. ' +
+      "The limits are built in: scores " + L.abilMin + "-" + L.abilMax + ", HP up to " + L.hpMax + ", AC up to " + L.acMax + ", to hit up to +" + L.hitMax + ".</p>" +
+      '<p class="muted small">Rolled: ' + (Array.isArray(c.rolls) ? c.rolls.map(v).join(", ") : "?") + (c.rerolled ? " (rolled again once)" : " (first roll)") +
+      (c.hpRoll ? ". HP die: " + v(c.hpRoll) : "") + ".</p>" +
+      '<div class="dmrev-row"><label>Hero name<input id="rvName" maxlength="30" value="' + v(h.name) + '"></label>' +
+      '<label>Class<input id="rvCls" maxlength="' + L.nameMax + '" value="' + v(c.cls) + '"></label><label>Race<input id="rvRace" maxlength="' + L.nameMax + '" value="' + v(c.race) + '"></label></div>' +
+      '<h3>Scores</h3><div class="dmrev-row">' + R.ABILS.map(function (a) { return num("rv_" + a, ab[a], L.abilMin, L.abilMax, a.toUpperCase()); }).join("") + "</div>" +
+      '<div class="dmrev-row">' + num("rvHp", c.hp, 1, L.hpMax, "HP (level 1)") + num("rvAc", c.ac, L.acMin, L.acMax, "AC") + num("rvSpeed", c.speed, L.speedMin, L.speedMax, "Speed") + "</div>" +
+      '<h3>Saving throws (2)</h3><div class="dmrev-checks">' + R.ABILS.map(function (a) { return '<label><input type="checkbox" name="rvSave" value="' + a + '"' + (saves.indexOf(a) >= 0 ? " checked" : "") + "> " + a.toUpperCase() + "</label>"; }).join("") + "</div>" +
+      '<h3>Skills (up to ' + L.skillsMax + ', plus Performance)</h3><div class="dmrev-checks">' + Object.keys(R.SKILLS).filter(function (k) { return R.TROUPE_SKILLS.indexOf(k) < 0; }).map(function (k) {
+        return '<label><input type="checkbox" name="rvSkill" value="' + v(k) + '"' + (skills.indexOf(k) >= 0 ? " checked" : "") + "> " + E(k) + "</label>";
+      }).join("") + "</div>" +
+      '<h3>Attacks <small class="muted">blank name = no attack</small></h3>' + atk.map(function (a, i) {
+        return '<div class="dmrev-row"><label>Name<input id="rvAN' + i + '" maxlength="' + L.powerName + '" value="' + v(a.name) + '"></label>' + num("rvAH" + i, a.hit, L.hitMin, L.hitMax, "To hit") +
+          '<label>Damage<input id="rvAD' + i + '" maxlength="8" placeholder="1d8+2" value="' + v(a.dmg) + '"></label></div>';
+      }).join("") +
+      '<h3>Powers <small class="muted">blank name = no power</small></h3>' + pw.map(function (p, i) {
+        return '<div class="dmrev-pow"><input id="rvPN' + i + '" maxlength="' + L.powerName + '" placeholder="Power name" aria-label="Power name" value="' + v(p.name) + '">' +
+          '<textarea id="rvPT' + i + '" maxlength="' + L.powerText + '" rows="2" placeholder="What it does" aria-label="What it does">' + v(p.text) + "</textarea></div>";
+      }).join("") +
+      '<p id="rvWhy" class="dmerr"></p>' +
+      '<div class="actions"><button class="btn primary" data-a="revok" id="rvOk">Approve</button></div>' +
+      '<h3>Or send it back</h3><textarea id="rvNote" maxlength="300" rows="2" placeholder="What to change (they see this)"></textarea>' +
+      '<div class="actions"><button class="btn" data-a="revback">Send back</button><button class="btn" data-a="closemodal">Close</button></div></div>', true);
+    reviewCheck();
+  }
+  // What the form says, as a hero (same shape the builder sends).
+  function reviewRead() {
+    var R = OP.Rules, h = D.heroes[reviewing], c = (h && h.custom) || {}, val = function (id) { var el = $("#" + id); return el ? el.value : ""; };
+    var n = function (id) { var x = val(id).trim(); return x === "" ? NaN : Number(x); };
+    var checked = function (name) { return Array.prototype.filter.call(document.querySelectorAll('input[name="' + name + '"]'), function (x) { return x.checked; }).map(function (x) { return x.value; }); };
+    var abil = {}; R.ABILS.forEach(function (a) { abil[a] = n("rv_" + a); });
+    var atk = [], pw = [];
+    for (var i = 0; i < R.LIMITS.attacksMax; i++) if (val("rvAN" + i).trim()) atk.push({ name: val("rvAN" + i).trim(), hit: n("rvAH" + i), dmg: val("rvAD" + i).replace(/\s/g, "").toLowerCase() });
+    for (i = 0; i < R.LIMITS.powersMax; i++) if (val("rvPN" + i).trim()) pw.push({ name: val("rvPN" + i).trim(), text: val("rvPT" + i).trim() });
+    var custom = { cls: val("rvCls").trim(), race: val("rvRace").trim(), abil: abil, hp: n("rvHp"), ac: n("rvAc"), speed: n("rvSpeed"), saves: checked("rvSave"), attacks: atk, powers: pw };
+    if (Array.isArray(c.rolls)) custom.rolls = c.rolls;
+    custom.rerolled = !!c.rerolled;
+    if (typeof c.hpRoll === "number") custom.hpRoll = c.hpRoll;
+    return { name: val("rvName").trim(), skills: checked("rvSkill"), custom: custom };
+  }
+  function reviewCheck() {
+    var f = reviewRead(), why = OP.Rules.checkCustom(f.custom, f.skills) || (f.name ? "" : "The hero needs a name.");
+    var w = $("#rvWhy"), ok = $("#rvOk");
+    if (w) w.textContent = why;
+    if (ok) ok.disabled = !!why;
+    return !why && f;
+  }
+  function approve() {
+    var u = reviewing, h = D.heroes[u], f = reviewCheck();
+    if (!h || !f) return;
+    var nh = {}, k;
+    for (k in h) nh[k] = h[k];
+    nh.name = f.name; nh.skills = f.skills; nh.custom = f.custom;
+    // Changed: a new version (the builder picks up the DM's edits from it).
+    if (JSON.stringify([h.name, h.skills, h.custom]) !== JSON.stringify([nh.name, nh.skills, nh.custom])) { nh.at = room.now(); room.set("heroes/" + u, nh); }
+    room.set("approved/" + u, { at: nh.at, ok: true });
+    closeModal(); reviewing = null;
+  }
+  function sendBack() {
+    var u = reviewing, h = D.heroes[u]; if (!h) return;
+    var note = ($("#rvNote").value || "").trim().slice(0, 300);
+    room.set("approved/" + u, note ? { at: h.at, ok: false, note: note } : { at: h.at, ok: false });
+    closeModal(); reviewing = null;
+  }
+
   function claimsHTML() {
     return claims().map(function (k) {
       var old = D.players[k].claim;
@@ -683,6 +800,7 @@
     room.set("heroes/" + nu, D.heroes[old]);
     if (D.hp[old]) room.set("hp/" + nu, D.hp[old]);
     if (D.sheets[old]) room.set("sheets/" + nu, D.sheets[old]);
+    if (D.approved[old]) room.set("approved/" + nu, D.approved[old]);
     if (D.notes[old]) room.set("notes/" + nu, D.notes[old]);
     var c = D.combat, e = c && c.order && c.order["h_" + old];
     if (e) {
@@ -707,7 +825,7 @@
       if (D.combat.cur === "h_" + u) room.set("combat/cur", null);
       room.remove("combat/order/h_" + u);
     }
-    ["notes/", "sheets/", "hp/", "players/", "kick/", "heroes/"].forEach(function (p) { room.remove(p + u); });
+    ["notes/", "sheets/", "hp/", "players/", "kick/", "approved/", "heroes/"].forEach(function (p) { room.remove(p + u); });
     delete dm.readP[u]; if (dm.thread === u) dm.thread = null; saveDm();
   }
 
@@ -716,9 +834,19 @@
   function hdRoll() {
     var n = +$("#hdCount").value, d = +$("#hdDie").value, m = parseInt($("#hdMod").value, 10) || 0;
     var r = OP.rollDice(n, d, m, hd.mode); hd.last = r;
+    // The DM's own history: on this computer only, the last 20.
+    dm.myRolls = [{ label: r.count + "d" + r.sides + (r.mod ? OP.sgn(r.mod) : "") + (r.mode ? " " + r.mode.toUpperCase() : ""), total: r.total, at: Date.now() }]
+      .concat(Array.isArray(dm.myRolls) ? dm.myRolls : []).slice(0, 20);
+    saveDm();
     var out = $("#hdOut"); out.textContent = r.total; out.className = r.nat20 ? "nat20 pop" : r.nat1 ? "nat1 pop" : "pop";
     setTimeout(function () { out.classList.remove("pop"); }, 400);
     hdShow();
+  }
+  function hdHistory() {
+    var l = Array.isArray(dm.myRolls) ? dm.myRolls.slice(1) : [];   // the newest is shown above
+    if (!l.length) return "";
+    return '<div class="hdhist"><div class="qsec-h"><b>My earlier rolls</b><button class="btn small" data-a="hdclear">Clear</button></div><ul>' +
+      l.map(function (x) { return "<li><b>" + E(String(x.total)) + "</b> " + E(String(x.label)) + ' <span class="muted small">' + E(new Date(x.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })) + "</span></li>"; }).join("") + "</ul></div>";
   }
   function hdShow() {
     var r = hd.last, p = $("#hdPop"); if (!r) return;
@@ -730,7 +858,7 @@
       (r.mode ? '<div class="pmode ' + r.mode + '">' + (r.mode === "adv" ? "Advantage: kept the higher" : "Disadvantage: kept the lower") + "</div>" : "") +
       '<div class="pline">' + dice + (r.mod ? '<span class="pmod">' + OP.sgn(r.mod) + "</span>" : "") + '<span class="peq">=</span><span class="ptot">' + r.total + "</span></div>" +
       (r.nat20 ? '<div class="pnat good">Natural 20!</div>' : r.nat1 ? '<div class="pnat bad">Natural 1</div>' : "") +
-      '<p class="pnote">Only you see this roll.</p>';
+      '<p class="pnote">Only you see this roll.</p>' + hdHistory();
     p.hidden = false;
   }
 
@@ -742,14 +870,21 @@
     var a = t.getAttribute("data-a"), u = t.getAttribute("data-u");
     switch (a) {
       case "tab": dm.tab = t.getAttribute("data-t"); saveDm(); render(); break;
+      case "review": closeModal(); reviewModal(u); break;
+      case "revok": approve(); break;
+      case "revback": sendBack(); break;
+      case "clearrolls":
+        // Two taps: this empties the roll list on every screen in the room.
+        if (armed !== t) { armed = t; t.textContent = "Tap again: clear everyone's rolls"; t.classList.add("danger"); return; }
+        armed = null; room.remove("rolls"); break;
       case "newgame":
         // From the room box, starting over asks twice: the old code stops being shown.
         if (t.id === "newGameBtn" && armed !== t) { armed = t; t.textContent = "Tap again: new code for the next town"; return; }
         armed = null; closeModal(); newGame(); break;
       case "reopen":
-        var code = $("#codeIn").value;
-        use(code).then(function () { return openRoom(); }, function () { $("#startErr").textContent = "A room code is 6 letters."; });
+        goRoom($("#codeIn").value, "#startErr").then(function () { return openRoom(); }, function () { /* goRoom said why */ });
         break;
+      case "goroom": goRoom($("#goCode").value, "#goErr").catch(function () { /* goRoom said why */ }); break;
       case "roommodal": roomModal(); break;
       case "open": openRoom(); break;          // the room box redraws when the change arrives
       case "close": room.update("meta", { open: false }); break;
@@ -858,11 +993,13 @@
       case "hdroll": hdRoll(); break;
       case "hdlast": if ($("#hdPop").hidden) hdShow(); else $("#hdPop").hidden = true; break;
       case "hdclose": $("#hdPop").hidden = true; break;
+      case "hdclear": dm.myRolls = dm.myRolls && dm.myRolls.length ? dm.myRolls.slice(0, 1) : []; saveDm(); hdShow(); break;
     }
   });
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape") { closeModal(); $("#hdPop").hidden = true; }
     if (e.key === "Enter" && e.target.id === "codeIn") $('[data-a="reopen"]').click();
+    if (e.key === "Enter" && e.target.id === "goCode") $('[data-a="goroom"]').click();
     if (e.key === "Enter" && e.target.id === "dmNoteIn") sendDmNote();
     if (e.key === "Enter" && e.target.id === "clueIn") $('[data-a="clueadd"]').click();
     if (e.key === "Enter" && e.target.closest && e.target.closest(".dmadd-row")) addMonsters();
@@ -880,6 +1017,8 @@
     };
     rd.readAsText(f);
   });
+  document.addEventListener("input", function (e) { if (reviewing && e.target.closest && e.target.closest("#revForm")) reviewCheck(); });
+  document.addEventListener("change", function (e) { if (reviewing && e.target.closest && e.target.closest("#revForm")) reviewCheck(); });
   document.addEventListener("input", function (e) { if (e.target.id === "dmMine") { var s = $("#dmSaved"); if (s) s.textContent = ""; saveMine(); } });
   // Typing an initiative number (for a player who rolled real dice, or to fix one).
   document.addEventListener("change", function (e) {

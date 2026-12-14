@@ -39,17 +39,17 @@
   me.dice = me.dice || { n: 1, d: 20, mod: 0 }; me.seenHo = me.seenHo || {};
   function saveMe() { try { if (bag()) bag().setItem(PKEY, JSON.stringify(me)); } catch (e) { /* private mode: fine */ } }
 
-  var room = null, offs = [], beat = null, D = { meta: null, heroes: {}, hp: {}, sheet: {}, clues: {}, handouts: {}, notes: {}, combat: {} };
+  var room = null, offs = [], beat = null, D = { meta: null, heroes: {}, hp: {}, sheet: {}, clues: {}, handouts: {}, notes: {}, combat: {}, approved: undefined };
   var screen = "join", err = "", cacheT = null;
   // A copy of the last game data, so a reload with patchy Wi-Fi still shows the sheet.
   function keepCache() {
     clearTimeout(cacheT);
-    cacheT = setTimeout(function () { me.cache = { code: me.code, uid: room && room.uid, meta: D.meta, heroes: D.heroes, hp: D.hp, sheet: D.sheet, clues: D.clues }; saveMe(); }, 400);
+    cacheT = setTimeout(function () { me.cache = { code: me.code, uid: room && room.uid, meta: D.meta, heroes: D.heroes, hp: D.hp, sheet: D.sheet, clues: D.clues, approved: D.approved || {} }; saveMe(); }, 400);
   }
   function useCache(code) {
     var c = me.cache;
     if (!c || c.code !== code || !c.meta || !c.heroes || !c.heroes[c.uid]) return false;
-    D.meta = c.meta; D.heroes = c.heroes; D.hp = c.hp || {}; D.sheet = c.sheet || {}; D.clues = c.clues || {}; me.uidCached = c.uid;
+    D.meta = c.meta; D.heroes = c.heroes; D.hp = c.hp || {}; D.sheet = c.sheet || {}; D.clues = c.clues || {}; D.approved = c.approved || {}; me.uidCached = c.uid;
     screen = "main"; render(); return true;
   }
 
@@ -59,6 +59,8 @@
   function partyLevel() { var l = D.meta && D.meta.level; return l === 2 || l === 3 ? l : 1; }
   function sheetOf(u) { return D.heroes[u] ? OP.Rules.build(D.heroes[u], partyLevel()) : null; }
   function sheet() { return sheetOf(uid()); }
+  // A hero made from scratch plays once the DM approves it (see OP.Rules.ready).
+  function ready(u) { return OP.Rules.ready(D.heroes[u], (D.approved || {})[u]); }
   function heroName(u) { var h = D.heroes[u]; return h && typeof h.name === "string" && h.name ? h.name : "?"; }
   // Stored HP is only the current number; max comes from the sheet, so a level-up raises it.
   function hpOf(u) {
@@ -170,13 +172,14 @@
       // in a room: just note the level. Going down and back up doesn't show it again.)
       var lv = partyLevel(), seen = me.seenLv && typeof me.seenLv === "object" ? me.seenLv : {}, was = seen[me.code];
       if (typeof was !== "number" || lv > was) { seen[me.code] = lv; me.seenLv = seen; saveMe(); }
-      if (typeof was === "number" && lv > was && screen === "main" && sheet()) openLevel(lv);
+      if (typeof was === "number" && lv > was && screen === "main" && sheet() && ready(uid())) openLevel(lv);
     }));
     offs.push(room.on("heroes", function (v) {
       D.heroes = v || {};
       if (screen === "main" && !D.heroes[u]) { screen = "nohero"; }   // removed (by you in the builder, or the DM)
       keepCache(); render();
     }));
+    offs.push(room.on("approved", function (v) { D.approved = v && typeof v === "object" ? v : {}; keepCache(); render(); }));
     offs.push(room.on("hp", function (v) { D.hp = v || {}; keepCache(); if (screen === "main") render(); }));
     offs.push(room.on("sheets/" + u, function (v) { D.sheet = v || {}; keepCache(); if (screen === "main" && me.tab === "sheet") render(); }));
     offs.push(room.on("clues", function (v) { D.clues = v || {}; keepCache(); if (screen === "main") render(); }));
@@ -207,7 +210,7 @@
   }
   function unreadDm() { var t = me.readDm || 0; return Object.keys(D.notes).filter(function (k) { var n = D.notes[k]; return n && n.from === "dm" && (n.at || 0) > t; }).length; }
   function partyStrip() {
-    var ids = Object.keys(D.heroes).filter(function (u) { return sheetOf(u); })
+    var ids = Object.keys(D.heroes).filter(function (u) { return sheetOf(u) && ready(u); })
       .sort(function (a, b) { return (D.heroes[a].at || 0) - (D.heroes[b].at || 0); });
     if (ids.length < 2) return "";
     return '<div class="pparty">' + ids.map(function (u) {
@@ -236,11 +239,24 @@
       (room ? "" : '<span class="poff">offline</span>') + '</div></div><button class="btn" data-a="menu" aria-label="Menu">☰</button></div>' +
       partyStrip() + fightHTML() + "</header>";
   }
+  // A custom hero the DM hasn't approved yet (or sent back with a note).
+  function waitHTML() {
+    var h = D.heroes[uid()], a = (D.approved || {})[uid()], s = sheet();
+    var back = a && a.ok === false && a.at === h.at;
+    return '<div class="pjoin pwait"><div class="pbrand">' + (back ? "THE DM SENT YOUR HERO BACK" : "WAITING FOR THE DM") + "</div>" +
+      "<p><b>" + E(heroName(uid())) + "</b>, " + E(s.race + " " + s.cls) + "</p>" +
+      (back ? '<div class="pwait-note"><b>The DM says:</b> ' + E(typeof a.note === "string" && a.note ? a.note : "Please change a few things.") + "</div>" +
+        '<button class="btn primary big" data-a="build">Change my hero</button>'
+        : "<p>The DM checks heroes you make yourself before they play. This page changes by itself when the DM says yes.</p>" +
+        '<button class="btn big" data-a="build">Change my hero</button>') +
+      '<button class="btn small" data-a="away">Use a different code</button></div>';
+  }
   function render() {
     if (screen === "join") return joinScreen();
     if (screen === "closed") return show('<div class="pjoin"><div class="pbrand">THE SHOW\'S OVER (FOR NOW)</div><p>The DM closed the room. Thanks for playing!</p><button class="btn primary big" data-a="away">Join another game</button></div>');
     if (screen === "nohero") return show('<div class="pjoin"><div class="pbrand">NO HERO YET</div><p>This room doesn\'t have a hero for you.</p><button class="btn primary big" data-a="build">Make a hero</button><button class="btn big" data-a="pick">My hero is in this game</button><button class="btn small" data-a="away">Use a different code</button></div>');
-    if (!D.meta || !sheet()) return show('<div class="pjoin"><p>Connecting...</p></div>');
+    if (!D.meta || !sheet() || D.approved === undefined) return show('<div class="pjoin"><p>Connecting...</p></div>');
+    if (!ready(uid())) return show(waitHTML());
     // Keep what the player is typing, which sections are open, and the scroll spot.
     var y = window.scrollY, opened = Array.prototype.map.call(document.querySelectorAll(".pmain details"), function (d) { return d.open; });
     var ni = $("#noteIn"), typed = ni ? ni.value : null, focused = ni && document.activeElement === ni;
@@ -355,7 +371,7 @@
       '<span class="pdname">d' + d.d + "</span>" +
       '<div><button data-a="step" data-k="mod" data-d="-1" aria-label="Plus less">−</button><b>' + OP.sgn(d.mod) + '</b><button data-a="step" data-k="mod" data-d="1" aria-label="Plus more">+</button></div></div>' +
       '<button class="btn primary big proll" data-a="rolldice">ROLL ' + d.n + "d" + d.d + (d.mod ? OP.sgn(d.mod) : "") + (adv ? (me.mode === "adv" ? " ADV" : " DIS") : "") + "</button></section>" +
-      '<section class="pcard2"><h2>My last rolls</h2>' + (me.rolls.length ? '<ul class="plog">' + me.rolls.map(function (r) {
+      '<section class="pcard2"><h2>My last rolls' + (me.rolls.length ? ' <button class="btn small pclear" data-a="clearmine">Clear</button>' : "") + "</h2>" + (me.rolls.length ? '<ul class="plog">' + me.rolls.map(function (r) {
         return "<li><b>" + E(String(r.total)) + "</b> " + E(r.label) + " <small>" + E(r.detail) + "</small></li>";
       }).join("") + "</ul>" : '<p class="pnote">Nothing rolled yet.</p>') + "</section>";
   }
@@ -458,6 +474,7 @@
       case "rolldice":
         var r = OP.rollDice(me.dice.n, me.dice.d, me.dice.mod, me.mode);
         sendRoll(r.label, r.total, diceText(r)); popup(r.label, r.total, diceText(r), r.nat20 ? "nat20" : r.nat1 ? "nat1" : ""); break;
+      case "clearmine": me.rolls = []; saveMe(); render(); break;   // only this device's list; the DM's stays
       case "note": sendNote(); break;
       case "ho": openHandout(t.getAttribute("data-id")); break;
       case "hoclose": closeHandout(); break;

@@ -63,6 +63,12 @@
   }
   function seq(list) { return list.reduce(function (p, f) { return p.then(f); }, Promise.resolve()); }
   function hero(name) { return { cls: "bard", race: "half-elf", level: 1, skills: ["Persuasion", "Acrobatics"], raceSkills: ["Stealth"], picks: { expertise: ["Performance", "Acrobatics"] }, name: name, look: "", why: "For the show", at: now() }; }
+  function custom() {
+    return { cls: "custom", race: "custom", level: 1, skills: ["Stealth"], name: "Gale", look: "", why: "", at: now(),
+      custom: { cls: "Sky Pirate", race: "Cloud Fox", abil: { str: 11, dex: 16, con: 13, int: 10, wis: 9, cha: 13 }, rolls: [13, 13, 11, 10, 9, 11], rerolled: true,
+        hp: 11, hpRoll: 5, ac: 15, speed: 30, saves: ["dex", "cha"], attacks: [{ name: "Hook", hit: 5, dmg: "1d8+2" }], powers: [{ name: "Gust", text: "Jump far." }] } };
+  }
+  function cx(k, v) { var h = custom(); h.custom = with_(h.custom, k, v); return h; }   // a custom hero with one part changed
   function many(ch, n) { return new Array(n + 1).join(ch); }
   function fightOrder() { var o = { m_1: { name: "Dock tough 1", init: 12 } }; o["h_" + U.a] = { name: "Quill", hero: U.a }; return o; }
   function with_(o, k, v) { var c = JSON.parse(JSON.stringify(o)); if (v === undefined) delete c[k]; else c[k] = v; return c; }
@@ -161,6 +167,40 @@
       function () { return t("b", "remove", R + "kick/" + U.b, null, false, "undo being sent out"); },
       function () { return t("a", "set", R + "kick/" + U.b, now(), false, "send someone else out"); },
       function () { return t("dm", "set", R + "kick/" + U.b, "now", false, "send-out time as text"); },
+      // ---- heroes made from scratch, and the DM's approval ----
+      function () { return t("a", "set", R + "heroes/" + U.a, custom(), true, "own custom hero"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, with_(custom(), "custom", undefined), false, "custom class with no custom part"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, with_(hero("Quill"), "custom", custom().custom), false, "guided class with a custom part"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, with_(custom(), "race", "elf"), false, "custom class, real race"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, cx("abil", { str: 18, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }), false, "score 18"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, cx("abil", { str: 7, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }), false, "score 7"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, cx("abil", { str: 17, dex: 17, con: 17, int: 17, wis: 10, cha: 10 }), false, "scores add up to 88"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, cx("abil", { str: 10, dex: 10, con: 10, int: 10, wis: 10 }), false, "a score missing"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, cx("hp", 15), false, "HP 15"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, cx("ac", 19), false, "AC 19"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, cx("speed", 45), false, "speed 45"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, cx("speed", 33), false, "speed 33"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, cx("saves", ["dex", "dex"]), false, "same save twice"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, cx("saves", ["dex"]), false, "one save"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, cx("attacks", [{ name: "Hook", hit: 6, dmg: "1d6" }]), false, "to hit +6"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, cx("attacks", [{ name: "Hook", hit: 3, dmg: "3d6" }]), false, "3d6 damage"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, cx("attacks", [{ name: "Hook", hit: 3, dmg: "1d8+5" }]), false, "+5 damage"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, cx("attacks", [1, 2, 3, 4].map(function () { return { name: "a", hit: 1, dmg: "1d4" }; })), false, "4 attacks"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, cx("powers", [1, 2, 3, 4, 5].map(function () { return { name: "p", text: "t" }; })), false, "5 powers"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, cx("powers", [{ name: "p", text: many("x", 201) }]), false, "power text too long"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, cx("admin", true), false, "extra field in the custom part"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, with_(custom(), "skills", ["Stealth", "Arcana", "History", "Insight", "Nature"]), false, "5 skills"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, with_(custom(), "at", now() - 5 * 60000), false, "custom hero with an old time (dodging approval)"); },
+      function () { return t("a", "read", R + "approved", null, true, "see who's approved"); },
+      function () { return t("a", "set", R + "approved/" + U.a, { at: now(), ok: true }, false, "approve your own hero"); },
+      function () { return t("dm", "set", R + "approved/" + U.a, { at: now(), ok: false, note: "Smaller hook" }, true, "send a hero back"); },
+      function () { return t("dm", "set", R + "approved/" + U.a, { at: now(), ok: true }, true, "approve a hero"); },
+      function () { return t("dm", "set", R + "approved/" + U.a, { at: now(), ok: "yes" }, false, "approval as text"); },
+      function () { return t("dm", "set", R + "approved/" + U.a, { at: now(), ok: true, admin: 1 }, false, "extra field in an approval"); },
+      function () { return t("dm", "set", R + "approved/" + U.a, { at: now(), ok: false, note: many("x", 301) }, false, "note too long"); },
+      function () { return t("dm", "set", R + "heroes/" + U.a, with_(custom(), "at", now() - 5 * 60000), true, "the DM saves an edit with the old time"); },
+      function () { return t("dm", "remove", R + "approved/" + U.a, null, true); },
+      function () { return t("a", "set", R + "heroes/" + U.a, hero("Quill"), true, "back to a guided hero"); },
       function () { return t("dm", "push", R + "notes/" + U.a, { from: "dm", text: "psst", at: now() }, true); },
       function () { return t("dm", "set", R + "clues/s_rope", { text: "The rope was cut.", at: now() }, true); },
       function () { return t("dm", "set", R + "handouts/poster", { t: "Poster", html: "<div class=\"page\">Vote!</div>", at: now() }, true); },

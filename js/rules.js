@@ -90,10 +90,98 @@
     return out;
   }
 
+  /* ---- "Create your own" heroes ----
+     { cls: "custom", race: "custom", skills: [...], name, look, why, at,
+       custom: { cls: "Sky Pirate", race: "Cloud Fox",
+                 abil: { str..cha }, rolls: [six 8+1d6 rolls], rerolled: false,
+                 hp: level 1 HP (5 + 1d6 + CON bonus, rolled once),
+                 ac, speed, saves: ["dex", "cha"],
+                 attacks: [{ name, hit, dmg: "1d8+2" }], powers: [{ name, text }] } }
+     The player rolls and types; LIMITS keep it to what a level 1-3 hero could
+     have, and the DM approves it before it plays (approved/{uid}). The same
+     limits are in database.rules.json. */
+  var LIMITS = {
+    rollBase: 8, rollDie: 6, bonuses: [2, 1],           // each score: 8 + 1d6, then +2 and +1
+    abilMin: 8, abilMax: 17, abilTotal: 87,
+    hpBase: 5, hpDie: 6, hpMax: 14,                       // level 1 HP: 5 + 1d6 + CON bonus
+    acMin: 10, acMax: 18, speedMin: 20, speedMax: 40,
+    hitMin: -2, hitMax: 5, dmg: /^[12]d(4|6|8|10|12)([+-][0-4])?$/,
+    nameMax: 24, skillsMax: 4, attacksMax: 3, powersMax: 4, powerName: 30, powerText: 200
+  };
+  function esc(t) { return String(t).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function int(x) { return typeof x === "number" && isFinite(x) && x % 1 === 0; }
+  function text(x, max) { return typeof x === "string" && x.trim().length > 0 && x.length <= max; }
+  // What's wrong with a custom hero, in words for the builder and the DM ("" = fine).
+  function checkCustom(c, skills) {
+    var L = LIMITS, total = 0;
+    if (!c || typeof c !== "object") return "No hero yet.";
+    if (!text(c.cls, L.nameMax)) return "Give your class a name (up to " + L.nameMax + " letters).";
+    if (!text(c.race, L.nameMax)) return "Give your race a name (up to " + L.nameMax + " letters).";
+    for (var i = 0; i < ABILS.length; i++) {
+      var v = c.abil && c.abil[ABILS[i]];
+      if (!int(v) || v < L.abilMin || v > L.abilMax) return "Each ability score is " + L.abilMin + " to " + L.abilMax + ".";
+      total += v;
+    }
+    if (total > L.abilTotal) return "The six scores add up to more than " + L.abilTotal + ".";
+    if (!int(c.hp) || c.hp < 1 || c.hp > L.hpMax) return "HP at level 1 is 1 to " + L.hpMax + ".";
+    if (!int(c.ac) || c.ac < L.acMin || c.ac > L.acMax) return "AC is " + L.acMin + " to " + L.acMax + ".";
+    if (!int(c.speed) || c.speed < L.speedMin || c.speed > L.speedMax || c.speed % 5) return "Speed is " + L.speedMin + " to " + L.speedMax + " feet, in 5s.";
+    var sv = list(c.saves);
+    if (sv.length !== 2 || sv[0] === sv[1] || ABILS.indexOf(sv[0]) < 0 || ABILS.indexOf(sv[1]) < 0) return "Pick two saving throws.";
+    var sk = list(skills);
+    if (sk.length > L.skillsMax || sk.some(function (x) { return !SKILLS.hasOwnProperty(x); })) return "Pick up to " + L.skillsMax + " skills.";
+    var at = list(c.attacks);
+    if (!at.length || at.length > L.attacksMax) return "Give your hero 1 to " + L.attacksMax + " attacks.";
+    for (i = 0; i < at.length; i++) {
+      var a = at[i] || {};
+      if (!text(a.name, L.powerName)) return "Each attack needs a name.";
+      if (!int(a.hit) || a.hit < L.hitMin || a.hit > L.hitMax) return "To hit is " + sign(L.hitMin) + " to " + sign(L.hitMax) + ".";
+      if (typeof a.dmg !== "string" || !L.dmg.test(a.dmg)) return "Damage looks like 1d8 or 2d6+2 (dice up to d12, plus up to 4).";
+    }
+    var pw = list(c.powers);
+    if (pw.length > L.powersMax) return "Up to " + L.powersMax + " powers.";
+    for (i = 0; i < pw.length; i++) {
+      if (!text((pw[i] || {}).name, L.powerName)) return "Each power needs a name.";
+      if (!text((pw[i] || {}).text, L.powerText)) return "Say what each power does (up to " + L.powerText + " letters).";
+    }
+    return "";
+  }
+  // Can this hero play? Guided heroes always can. A custom hero needs the DM's
+  // OK on this exact version: approved/{uid} = { at: hero.at, ok: true }.
+  // { at, ok: false, note } means the DM sent it back.
+  function ready(hero, appr) {
+    if (!hero || hero.cls !== "custom") return true;
+    return !!appr && appr.ok === true && appr.at === hero.at;
+  }
+  function buildCustom(hero, level) {
+    var c = hero.custom;
+    if (checkCustom(c, hero.skills)) return null;            // junk or over the limits
+    var prof = profAt(level), M = {}, abil = {};
+    ABILS.forEach(function (a) { abil[a] = c.abil[a]; M[a] = mod(c.abil[a]); });
+    var known = [];
+    TROUPE_SKILLS.concat(list(hero.skills)).forEach(function (s) { if (known.indexOf(s) < 0) known.push(s); });
+    var skills = known.map(function (s, i) { return { s: s, b: M[SKILLS[s]] + prof, i: i }; })
+      .sort(function (x, y) { return y.b - x.b || x.i - y.i; }).map(function (x) { return [x.s, x.b]; });
+    var hp = c.hp + (level - 1) * Math.max(1, 4 + M.con);
+    return {
+      id: "custom", race_id: "custom", custom: true, level: level, nick: "Made from scratch", cls: c.cls, race: c.race,
+      abil: abil, saves: c.saves.slice(), hitDie: "d8", prof: prof,
+      hp: hp, ac: c.ac, acNote: "", speed: c.speed, init: M.dex,
+      skills: skills,
+      attacks: c.attacks.map(function (a) { return { name: a.name, hit: a.hit, dmg: a.dmg, note: "" }; }),
+      magic: null,
+      // Typed by a player. Sheets show power text as HTML (ours has <b>), so the text
+      // is escaped here; the name is escaped where it's shown, like every power name.
+      powers: list(c.powers).map(function (p) { return { fun: p.name, srd: "", text: esc(p.text) }; }),
+      traits: [], gear: "", canDo: [], tips: []
+    };
+  }
+
   // level (optional): the party's level, set by the DM, used instead of
   // hero.level. Everyone levels up together (milestones).
   function build(hero, level) {
     var own = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); };
+    if (hero && hero.cls === "custom") return buildCustom(hero, Math.max(1, Math.min(3, (level === undefined ? hero.level : level) | 0 || 1)));
     if (!hero || !own(window.CLASSES, hero.cls) || !own(window.RACES, hero.race)) return null;   // e.g. "constructor"
     var C = window.CLASSES[hero.cls], R = window.RACES[hero.race];
     level = Math.max(1, Math.min(3, (level === undefined ? hero.level : level) | 0 || 1));
@@ -200,5 +288,5 @@
   }
 
   window.OP = window.OP || {};
-  OP.Rules = { build: build, SKILLS: SKILLS, TOOLS: TOOLS, ABILS: ABILS, TROUPE_SKILLS: TROUPE_SKILLS, mod: mod, profAt: profAt, sign: sign, scores: scores };
+  OP.Rules = { build: build, LIMITS: LIMITS, checkCustom: checkCustom, ready: ready, SKILLS: SKILLS, TOOLS: TOOLS, ABILS: ABILS, TROUPE_SKILLS: TROUPE_SKILLS, mod: mod, profAt: profAt, sign: sign, scores: scores };
 })();

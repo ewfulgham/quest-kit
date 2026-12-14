@@ -100,5 +100,88 @@ window.builderTest = function () {
   // Keeps the test hero, with a tidy name for whoever looks next.
   click('[data-a="go"][data-v="name"]'); type("#bName", "Pip Test"); click('[data-a="next"]');
 
+  // ---- "Create your own": roll, place, limits, finish ----
+  try {
+    toStart();
+    click('[data-a="cls"][data-v="bard"]');
+    window.BUILDER.state().H.custom = null;      // start the custom hero fresh
+    click('[data-a="cls"][data-v="custom"]');
+    click('[data-a="next"]');
+    if (step() !== "who") errs.push("custom: next went to " + step());
+    if (nextOn()) errs.push("custom: next on with no names");
+    type("#cCls", "Sky Pirate"); type("#cRace", "Cloud Fox");
+    if (!nextOn()) errs.push("custom: next off after names");
+    click('[data-a="next"]');
+    if (nextOn()) errs.push("custom: next on before rolling");
+    click('[data-a="croll"]');
+    var c = window.BUILDER.state().H.custom, L = OP.Rules.LIMITS;
+    if (!c.rolls || c.rolls.length !== 6) errs.push("custom: no six rolls");
+    (c.rolls || []).forEach(function (v) { if (v < L.rollBase + 1 || v > L.rollBase + L.rollDie) errs.push("custom: roll out of range " + v); });
+    var first = c.rolls.slice();
+    click('[data-a="creroll"]');
+    if (String(window.BUILDER.state().H.custom.rolls) !== String(first)) errs.push("custom: one tap rerolled (should ask twice)");
+    click('[data-a="creroll"]');
+    if (!window.BUILDER.state().H.custom.rerolled) errs.push("custom: reroll not marked");
+    if (q('[data-a="creroll"]')) errs.push("custom: second reroll still offered");
+    OP.Rules.ABILS.forEach(function (ab, i) { click('[data-a="cpick"][data-v="' + i + '"]'); click('[data-a="cplace"][data-v="' + ab + '"]'); });
+    // swap: put number 0 on cha, so str and cha trade numbers
+    click('[data-a="cpick"][data-v="0"]'); click('[data-a="cplace"][data-v="cha"]');
+    c = window.BUILDER.state().H.custom;
+    if (c.place.cha !== 0 || c.place.str !== 5) errs.push("custom: swapping numbers went wrong " + JSON.stringify(c.place));
+    click('[data-a="cplus"][data-k="plus2"][data-v="dex"]'); click('[data-a="cplus"][data-k="plus1"][data-v="dex"]');
+    if (window.BUILDER.state().H.custom.plus2) errs.push("custom: +2 and +1 on the same score");
+    click('[data-a="cplus"][data-k="plus2"][data-v="con"]');
+    c = window.BUILDER.state().H.custom;
+    if (!c.abil || c.abil.dex !== c.rolls[c.place.dex] + 1 || c.abil.con !== c.rolls[c.place.con] + 2) errs.push("custom: scores wrong " + JSON.stringify(c.abil));
+    if (!nextOn()) errs.push("custom: next off after placing");
+    bad("custom roll");
+    click('[data-a="next"]');
+    click('[data-a="chp"]');
+    c = window.BUILDER.state().H.custom;
+    var want = Math.min(L.hpMax, L.hpBase + c.hpRoll + OP.Rules.mod(c.abil.con));
+    if (c.hp !== want) errs.push("custom: hp " + c.hp + ", want " + want);
+    if (q('[data-a="chp"]')) errs.push("custom: HP roll still offered after rolling once");
+    for (var k = 0; k < 15; k++) click('[data-a="cstep"][data-k="ac"][data-d="1"]');
+    if (window.BUILDER.state().H.custom.ac !== L.acMax) errs.push("custom: AC went past " + L.acMax);
+    for (k = 0; k < 6; k++) click('[data-a="cstep"][data-k="speed"][data-d="1"]');
+    if (window.BUILDER.state().H.custom.speed !== L.speedMax) errs.push("custom: speed went past " + L.speedMax);
+    click('[data-a="csave"][data-v="dex"]'); click('[data-a="csave"][data-v="cha"]'); click('[data-a="csave"][data-v="wis"]');
+    if (window.BUILDER.state().H.custom.saves.length !== 2) errs.push("custom: more than 2 saves");
+    ["Stealth", "Arcana", "History", "Insight", "Nature"].forEach(function (sk) { click('[data-a="skill"][data-g="custom"][data-v="' + sk + '"]'); });
+    if (window.BUILDER.state().H.skills.length !== L.skillsMax) errs.push("custom: skills not capped at " + L.skillsMax);
+    if (!nextOn()) errs.push("custom: next off on the stats step");
+    bad("custom stats");
+    click('[data-a="next"]');
+    if (nextOn()) errs.push("custom: next on with an unnamed attack");
+    type('[data-cf="atk"][data-k="name"]', "Hook");
+    for (k = 0; k < 10; k++) click('[data-a="cstep"][data-k="hit"][data-d="1"]');
+    for (k = 0; k < 10; k++) click('[data-a="cstep"][data-k="dbonus"][data-d="1"]');
+    var sel = q('[data-cf="atk"][data-k="die"]'); sel.value = "2d6"; sel.dispatchEvent(new Event("input", { bubbles: true }));
+    var at = window.BUILDER.state().H.custom.attacks[0];
+    if (at.hit !== L.hitMax || at.dmg !== "2d6+4") errs.push("custom: attack " + at.hit + " " + at.dmg);
+    for (k = 1; k < L.attacksMax; k++) click('[data-a="catkadd"]');
+    if (window.BUILDER.state().H.custom.attacks.length !== L.attacksMax || q('[data-a="catkadd"]')) errs.push("custom: attack cap wrong");
+    click('[data-a="catkrm"][data-i="2"]'); click('[data-a="catkrm"][data-i="1"]');
+    for (k = 0; k < L.powersMax; k++) click('[data-a="cpowadd"]');
+    if (window.BUILDER.state().H.custom.powers.length !== L.powersMax || q('[data-a="cpowadd"]')) errs.push("custom: power cap wrong");
+    for (k = 0; k < 3; k++) click('[data-a="cpowrm"][data-i="0"]');
+    type('[data-cf="pow"][data-k="name"]', "<b>Gust</b>");
+    if (nextOn()) errs.push("custom: next on with a power with no text");
+    type('[data-cf="pow"][data-k="text"]', 'Jump far. <img src=x onerror="window.__qkx=1">');
+    if (!nextOn()) errs.push("custom: next off when everything is filled in: " + (q("#cWhy") || {}).textContent);
+    click('[data-a="next"]');
+    if (step() !== "look") errs.push("custom: after attacks went to " + step());
+    click('[data-a="next"]');
+    type("#bName", "Test Custom");
+    click('[data-a="next"]');
+    if (step() !== "done") errs.push("custom: finish went to " + step());
+    bad("custom done");
+    if (q("#tapp img") || window.__qkx) errs.push("custom: power text made a real tag");
+    var s2 = window.BUILDER.sheet();
+    if (!s2 || s2.cls !== "Sky Pirate" || s2.race !== "Cloud Fox") errs.push("custom: sheet wrong " + (s2 && s2.cls));
+    if (document.getElementById("tapp").textContent.indexOf("<b>Gust</b>") < 0) errs.push("custom: power name not shown as plain text");
+    built++;
+  } catch (e) { errs.push("custom: " + e.message); }
+
   return { built: built, errCount: errs.length, errors: errs.slice(0, 40) };
 };
