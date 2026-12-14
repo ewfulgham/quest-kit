@@ -1,0 +1,4 @@
+# Story text is private (the repo is public). It lives only on the DM's
+# computer and, later, in the private Firebase vault.
+story/
+.DS_Store

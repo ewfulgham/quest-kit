@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Database rules test</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font: 16px/1.4 system-ui, sans-serif; margin: 24px; max-width: 900px; }
+  pre { background: #f4f2ec; padding: 12px; white-space: pre-wrap; }
+  button { font-size: 16px; padding: 8px 14px; }
+</style>
+</head>
+<body>
+<!--
+  Checks database.rules.json against the REAL Firebase project (step 7).
+  It signs in as two players (anonymous) and as the DM (Google, the
+  account listed under dms/ in the console), then tries ~70 reads and
+  writes in a throwaway room and says which ones the rules got wrong.
+  It deletes the room afterwards.
+
+  Needs: the Firebase SDK in js/vendor/ and js/firebase-config.js
+  (window.QUESTKIT_FIREBASE), both added in step 7. Open it through the
+  site (not as a file) and tap the button.
+  A healthy run ends with "errCount": 0.
+-->
+<h1>Database rules test</h1>
+<p>Signs in as the DM (Google pop-up) and two test players, then tries allowed and forbidden reads and writes in a throwaway room.</p>
+<button id="go">Sign in as the DM and run</button>
+<pre id="out">Not run yet.</pre>
+<script src="../js/vendor/firebase-app-compat.js"></script>
+<script src="../js/vendor/firebase-auth-compat.js"></script>
+<script src="../js/vendor/firebase-database-compat.js"></script>
+<script src="../js/firebase-config.js"></script>
+<script>
+(function () {
+  "use strict";
+  var out = document.getElementById("out"), cfg = window.QUESTKIT_FIREBASE, fb = window.firebase;
+  if (!cfg || !cfg.databaseURL || !fb) { out.textContent = "Firebase isn't set up on this copy yet: fill in js/firebase-config.js first."; return; }
+  var LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  function code() { var s = ""; for (var i = 0; i < 6; i++) s += LETTERS.charAt(Math.floor(Math.random() * LETTERS.length)); return s; }
+  var apps = { a: fb.initializeApp(cfg, "playerA"), b: fb.initializeApp(cfg, "playerB"), dm: fb.initializeApp(cfg, "dm") };
+  var U = {}, errs = [], checks = 0, C = code(), C2 = code(), R = "games/" + C + "/";
+  function db(who) { return apps[who].database(); }
+  function now() { return Date.now(); }
+  function log(t) { out.textContent += t + "\n"; }
+
+  // One check: who does what, and whether the rules should allow it.
+  function t(who, op, path, val, allow, what) {
+    var ref = db(who).ref(path), p;
+    if (op === "read") p = ref.once("value");
+    else if (op === "set") p = ref.set(val);
+    else if (op === "update") p = ref.update(val);
+    else if (op === "push") p = ref.push(val);
+    else if (op === "remove") p = ref.remove();
+    return p.then(function () {
+      checks++; if (!allow) errs.push("ALLOWED but shouldn't be: " + who + " " + op + " " + path + (what ? " (" + what + ")" : ""));
+    }, function (e) {
+      checks++;
+      var denied = e && /permission/i.test(e.code || e.message || "");
+      if (allow) errs.push("DENIED but should work: " + who + " " + op + " " + path + (what ? " (" + what + ")" : "") + ": " + (e && (e.code || e.message)));
+      else if (!denied) errs.push("failed for another reason: " + who + " " + op + " " + path + ": " + (e && (e.code || e.message)));
+    });
+  }
+  function seq(list) { return list.reduce(function (p, f) { return p.then(f); }, Promise.resolve()); }
+  function hero(name) { return { cls: "bard", race: "half-elf", level: 1, skills: ["Persuasion", "Acrobatics"], raceSkills: ["Stealth"], picks: { expertise: ["Performance", "Acrobatics"] }, name: name, look: "", why: "For the show", at: now() }; }
+  function many(ch, n) { return new Array(n + 1).join(ch); }
+  function fightOrder() { var o = { m_1: { name: "Dock tough 1", init: 12 } }; o["h_" + U.a] = { name: "Quill", hero: U.a }; return o; }
+  function with_(o, k, v) { var c = JSON.parse(JSON.stringify(o)); if (v === undefined) delete c[k]; else c[k] = v; return c; }
+
+  function run() {
+    var a, b, rollKey;
+    out.textContent = "Room " + C + "\n";
+    return seq([
+      // ---- the DM opens the room ----
+      function () { return t("dm", "set", R + "meta", { open: true, created: now() }, true, "open a room"); },
+      function () { return t("a", "set", R + "meta", { open: true, created: now() }, false, "a player opens a room"); },
+      function () { return t("a", "set", "games/" + C2 + "/heroes/" + U.a, hero("Quill"), false, "join a room the DM never made"); },
+      // ---- a player's own things ----
+      function () { return t("a", "set", R + "heroes/" + U.a, hero("Quill"), true, "own hero"); },
+      function () { return t("b", "set", R + "heroes/" + U.b, hero("Pip"), true, "own hero"); },
+      function () { return t("a", "set", R + "hp/" + U.a, { hp: 5 }, true); },
+      function () { return t("a", "set", R + "sheets/" + U.a, { slots: { 1: 1 }, uses: { "Encore!": 1 } }, true); },
+      function () { return t("a", "set", R + "players/" + U.a, { seen: now() }, true); },
+      function () { return t("a", "push", R + "notes/" + U.a, { from: "p", text: "secret plan", at: now() }, true); },
+      function () {
+        rollKey = db("a").ref(R + "rolls").push().key;
+        return t("a", "set", R + "rolls/" + rollKey, { uid: U.a, hero: "Quill", label: "Stealth", detail: "12 +3", total: 15, at: now() }, true, "a roll");
+      },
+      // ---- what players can read ----
+      function () { return t("a", "read", R + "meta", null, true); },
+      function () { return t("a", "read", R + "heroes", null, true); },
+      function () { return t("a", "read", R + "hp", null, true); },
+      function () { return t("a", "read", R + "players", null, true); },
+      function () { return t("a", "read", R + "clues", null, true); },
+      function () { return t("a", "read", R + "handouts", null, true); },
+      function () { return t("a", "read", R + "combat", null, true); },
+      function () { return t("a", "read", R + "sheets/" + U.a, null, true); },
+      function () { return t("a", "read", R + "notes/" + U.a, null, true); },
+      function () { return t("b", "read", R + "notes/" + U.a, null, false, "someone else's secret notes"); },
+      function () { return t("b", "read", R + "sheets/" + U.a, null, false); },
+      function () { return t("a", "read", R + "notes", null, false, "every player's notes at once"); },
+      function () { return t("a", "read", R + "sheets", null, false, "every player's sheet at once"); },
+      function () { return t("a", "read", R + "rolls", null, false, "rolls are for the DM"); },
+      function () { return t("a", "read", R + "dm", null, false); },
+      function () { return t("a", "read", R.slice(0, -1), null, false, "the whole room"); },
+      function () { return t("a", "read", "games", null, false, "list every room"); },
+      function () { return t("a", "read", "vault", null, false); },
+      function () { return t("a", "read", "index", null, false); },
+      // ---- players can't touch other people's things ----
+      function () { return t("b", "set", R + "heroes/" + U.a, hero("Hacked"), false, "someone else's hero"); },
+      function () { return t("b", "remove", R + "heroes/" + U.a, null, false, "delete someone else's hero"); },
+      function () { return t("b", "set", R + "hp/" + U.a, { hp: 0 }, false); },
+      function () { return t("b", "set", R + "sheets/" + U.a, { slots: { 1: 9 } }, false); },
+      function () { return t("b", "push", R + "notes/" + U.a, { from: "p", text: "x", at: now() }, false, "write in someone else's thread"); },
+      function () { return t("b", "push", R + "rolls", { uid: U.a, hero: "Quill", label: "Stealth", total: 1, at: now() }, false, "a roll as someone else"); },
+      function () { return t("a", "set", R + "rolls/" + rollKey, { uid: U.a, hero: "Quill", label: "Stealth", total: 20, at: now() }, false, "change a roll"); },
+      function () { return t("a", "remove", R + "rolls/" + rollKey, null, false, "delete a roll"); },
+      // ---- DM-only parts ----
+      function () { return t("a", "set", R + "clues/x", { text: "fake clue", at: now() }, false); },
+      function () { return t("a", "set", R + "handouts/x", { t: "x", html: "<b>x</b>", at: now() }, false); },
+      function () { return t("a", "set", R + "combat", { on: true }, false); },
+      function () { return t("a", "update", R + "meta", { level: 3 }, false, "level up themselves"); },
+      function () { return t("a", "set", R + "dm/notes", { text: "x", at: now() }, false); },
+      function () { return t("a", "push", R + "notes/" + U.a, { from: "dm", text: "fake DM note", at: now() }, false, "pretend to be the DM"); },
+      function () { return t("a", "set", "vault/x", 1, false); },
+      function () { return t("a", "set", "index/" + C, now(), false); },
+      function () { return t("a", "set", "dms/" + U.a, true, false, "make themselves DM"); },
+      // ---- type checks on players' writes ----
+      function () { return t("a", "set", R + "heroes/" + U.a, with_(hero("Quill"), "admin", true), false, "extra field"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, with_(hero("Quill"), "cls", "constructor"), false, "unknown class"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, with_(hero("Quill"), "name", many("x", 31)), false, "name too long"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, with_(hero("Quill"), "name", ""), false, "no name"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, with_(hero("Quill"), "level", 4), false, "level 4"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, with_(hero("Quill"), "skills", ["Flying"]), false, "made-up skill"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, with_(hero("Quill"), "look", many("x", 301)), false, "look too long"); },
+      function () { return t("a", "set", R + "hp/" + U.a, { hp: "5" }, false, "hp as text"); },
+      function () { return t("a", "set", R + "hp/" + U.a, { hp: 1000 }, false, "hp 1000"); },
+      function () { return t("a", "set", R + "hp/" + U.a, { hp: 2.5 }, false, "hp 2.5"); },
+      function () { return t("a", "set", R + "hp/" + U.a, { hp: 5, x: 1 }, false, "hp extra field"); },
+      function () { return t("a", "set", R + "sheets/" + U.a, { slots: { 1: 99 } }, false, "99 slots used"); },
+      function () { return t("a", "push", R + "rolls", { uid: U.a, hero: "Quill", label: "Stealth", total: "15", at: now() }, false, "total as text"); },
+      function () { return t("a", "push", R + "rolls", { uid: U.a, hero: "Quill", label: "Stealth", total: 15, at: "x" }, false, "at as text"); },
+      function () { return t("a", "push", R + "rolls", { uid: U.a, hero: "Quill", label: "Stealth", total: 15, at: now() + 3600000 }, false, "at in the future"); },
+      function () { return t("a", "push", R + "rolls", { uid: U.a, hero: "Quill", label: "Stealth", total: 15, at: now(), x: 1 }, false, "roll extra field"); },
+      function () { return t("a", "push", R + "notes/" + U.a, { from: "p", text: many("x", 501), at: now() }, false, "note too long"); },
+      function () { return t("a", "set", R + "players/" + U.a, { seen: "now" }, false, "seen as text"); },
+      function () { return t("a", "set", R + "players/" + U.a, { seen: now(), claim: U.b }, true, "ask for a hero on a new device"); },
+      function () { return t("a", "set", R + "players/" + U.a, { seen: now(), claim: "nobody" }, false, "ask for a hero that isn't there"); },
+      function () { return t("a", "set", R + "players/" + U.a, { seen: now(), claim: U.a }, false, "ask for your own uid"); },
+      function () { return t("b", "set", R + "players/" + U.a, { seen: now(), claim: U.b }, false, "ask in someone else's name"); },
+      function () { return t("a", "set", R + "players/" + U.a, { seen: now() }, true, "drop the request"); },
+      // ---- the DM ----
+      function () { return t("dm", "read", R + "rolls", null, true); },
+      function () { return t("dm", "read", R + "notes/" + U.a, null, true); },
+      function () { return t("dm", "read", R + "sheets/" + U.a, null, true); },
+      function () { return t("dm", "read", R + "notes", null, true, "all notes at once (the DM tool listens there)"); },
+      function () { return t("dm", "read", R + "sheets", null, true, "all sheets at once"); },
+      function () { return t("dm", "set", R + "kick/" + U.b, now(), true, "send a player out"); },
+      function () { return t("b", "read", R + "kick/" + U.b, null, true, "see you were sent out"); },
+      function () { return t("a", "read", R + "kick/" + U.b, null, false, "see someone else was sent out"); },
+      function () { return t("b", "remove", R + "kick/" + U.b, null, false, "undo being sent out"); },
+      function () { return t("a", "set", R + "kick/" + U.b, now(), false, "send someone else out"); },
+      function () { return t("dm", "set", R + "kick/" + U.b, "now", false, "send-out time as text"); },
+      function () { return t("dm", "push", R + "notes/" + U.a, { from: "dm", text: "psst", at: now() }, true); },
+      function () { return t("dm", "set", R + "clues/s_rope", { text: "The rope was cut.", at: now() }, true); },
+      function () { return t("dm", "set", R + "handouts/poster", { t: "Poster", html: "<div class=\"page\">Vote!</div>", at: now() }, true); },
+      function () { return t("dm", "set", R + "combat", { on: true, started: now(), round: 1, order: fightOrder() }, true, "start a fight"); },
+      function () { return t("dm", "set", R + "dm/fight/m_1", { ac: 11, hp: 6, max: 6, atk: "+3 to hit, 1d6+1" }, true); },
+      function () { return t("dm", "set", R + "dm/notes", { text: "my notes", at: now() }, true); },
+      function () { return t("dm", "set", R + "hp/" + U.a, { hp: 3 }, true, "DM hurts a hero"); },
+      function () { return t("dm", "update", R + "meta", { level: 2 }, true, "level up"); },
+      function () { return t("dm", "update", R + "meta", { level: 4 }, false, "level 4"); },
+      function () { return t("dm", "set", R + "hp/" + U.a, { hp: -1 }, false, "hp -1"); },
+      function () { return t("dm", "set", R + "junk", 1, false, "unknown part of the room"); },
+      function () { return t("dm", "remove", R + "sheets/" + U.a, null, true, "long rest"); },
+      function () { return t("dm", "remove", R + "rolls/" + rollKey, null, true); },
+      function () { return t("dm", "set", "index/" + C, now(), true); },
+      function () { return t("dm", "read", "vault", null, true); },
+      // ---- a closed room ----
+      function () { return t("dm", "update", R + "meta", { open: false }, true, "close the room"); },
+      function () { return t("a", "set", R + "hp/" + U.a, { hp: 4 }, false, "write in a closed room"); },
+      function () { return t("a", "push", R + "rolls", { uid: U.a, hero: "Quill", label: "Stealth", total: 15, at: now() }, false, "roll in a closed room"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, hero("Quill Two"), false, "change hero in a closed room"); },
+      function () { return t("a", "remove", R + "players/" + U.a, null, true, "leave a closed room"); },
+      function () { return t("a", "read", R + "meta", null, true, "see that it's closed"); },
+      // ---- clean up ----
+      function () { return t("dm", "remove", R.slice(0, -1), null, true, "delete the room"); },
+      function () { return t("dm", "remove", "index/" + C, null, true); }
+    ]);
+  }
+
+  document.getElementById("go").onclick = function () {
+    var btn = this; btn.disabled = true;
+    out.textContent = "Signing in...\n";
+    var P = new fb.auth.GoogleAuthProvider(); P.setCustomParameters({ prompt: "select_account" });
+    apps.dm.auth().signInWithPopup(P).then(function (r) {
+      U.dm = r.user.uid;
+      return Promise.all([apps.a.auth().signInAnonymously(), apps.b.auth().signInAnonymously()]);
+    }).then(function (rs) {
+      U.a = rs[0].user.uid; U.b = rs[1].user.uid;
+      return db("dm").ref("dms/" + U.dm).once("value").then(function (s) {
+        if (s.val() !== true) throw new Error("This Google account isn't listed under dms/ in the Firebase console. Its ID: " + U.dm);
+      });
+    }).then(run).then(function () {
+      log(JSON.stringify({ checks: checks, errCount: errs.length, errors: errs }, null, 1));
+    }).catch(function (e) {
+      log("Stopped: " + (e && (e.code || e.message)));
+    }).then(function () {
+      [apps.a, apps.b].forEach(function (x) { var u = x.auth().currentUser; if (u) u.delete().catch(function () { /* already gone */ }); });
+      btn.disabled = false;
+    });
+  };
+})();
+</script>
+</body>
+</html>

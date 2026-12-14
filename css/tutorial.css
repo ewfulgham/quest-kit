@@ -1,0 +1,83 @@
+/* =====================================================================
+   DM PRACTICE (dm-tutorial.html). Colors come from the :root tokens in
+   app.css; buttons (.btn, .die-btn, .actions) are app.css's too.
+   ===================================================================== */
+body.tutorial { font-size: 17px; padding-bottom: 40px; }
+#tapp { max-width: 760px; margin: 0 auto; padding: 18px 14px; }
+
+.tcard { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 24px; box-shadow: var(--shadow); margin-bottom: 16px; }
+.tcard h1 { font-family: "Bebas Neue", Impact, sans-serif; font-size: 40px; letter-spacing: .05em; color: var(--navy); margin: 0 0 6px; line-height: 1; }
+.tcard h2 { font-family: "Bebas Neue", Impact, sans-serif; font-size: 24px; letter-spacing: .05em; color: var(--navy); margin: 0 0 10px; }
+.tcard p { margin: .6em 0; }
+.tcard li { margin: .35em 0; }
+.tnote { color: var(--muted); font-size: 15px; }
+
+/* lesson list */
+.tlist { list-style: none; margin: 0; padding: 0; }
+.tlist button { width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; background: transparent; border: 0; border-top: 1px solid var(--line); padding: 12px 4px; cursor: pointer; }
+.tlist li:first-child button { border-top: 0; }
+.tlist button:hover { background: var(--paper2); }
+.tl-n { flex: none; width: 30px; height: 30px; line-height: 30px; text-align: center; border-radius: 50%; background: var(--navy); color: #fff; font-weight: 700; }
+.tl-t { flex: 1; font-weight: 700; }
+.tlist small { color: var(--muted); }
+.tl-d { color: var(--olive); }
+
+/* lesson header + progress */
+.thead { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
+.thead div { display: flex; flex-direction: column; line-height: 1.25; }
+.thead small { color: var(--muted); }
+.tbar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-bottom: 14px; }
+.tbar i { display: block; height: 100%; background: var(--gold); }
+.tnav { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+
+/* lesson content */
+.tloop { font-size: 1.1em; }
+.tdc { border-collapse: collapse; margin: 10px 0; }
+.tdc th, .tdc td { border: 1px solid var(--line); padding: 6px 22px; text-align: center; }
+.tdc th { background: var(--paper2); }
+.tdc td { font-family: "Bebas Neue", Impact, sans-serif; font-size: 30px; color: var(--navy); }
+
+/* answers */
+.topts { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.topt { text-align: left; background: #fff; border: 2px solid var(--line2); border-radius: 10px; padding: 12px 14px; cursor: pointer; }
+.topt:hover { border-color: var(--navy2); }
+.topt.good { border-color: var(--olive); background: #e6f3ea; }
+.topt.bad { border-color: var(--red); background: #fbe9e9; }
+.twhy { display: block; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 15px; }
+
+/* feedback + things said out loud */
+.tfb { border-left: 5px solid var(--olive); background: #e6f3ea; padding: 10px 14px; border-radius: 0 8px 8px 0; }
+.tfb.no { border-left-color: var(--red); background: #fbe9e9; }
+.tsay { background: var(--paper2); border: 1px dashed var(--line2); border-radius: 8px; padding: 10px 14px; font-style: italic; }
+.tsay b { font-style: normal; }
+
+/* dice math */
+.tmath { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 22px; margin: 14px 0; }
+.tdie { display: inline-block; min-width: 54px; text-align: center; font-family: "Bebas Neue", Impact, sans-serif; font-size: 34px; line-height: 1; padding: 8px 6px 5px; border: 2px solid var(--navy); border-radius: 12px; background: var(--gold); }
+.tmath b { font-family: "Bebas Neue", Impact, sans-serif; font-size: 40px; color: var(--navy); line-height: 1; }
+.tmath small { color: var(--muted); font-size: 16px; }
+
+/* cheat sheet */
+.tcheat { width: 100%; border-collapse: collapse; }
+.tcheat th, .tcheat td { text-align: left; vertical-align: top; padding: 9px 10px; border-top: 1px solid var(--line); }
+.tcheat th { border-top: 0; color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .08em; }
+.tcheat td:first-child { font-weight: 700; width: 42%; }
+
+/* practice fight */
+.tf-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.tf-c { border: 2px solid var(--line); border-radius: 10px; padding: 8px 10px; background: #fff; display: flex; flex-direction: column; gap: 3px; }
+.tf-c.hero { border-top: 5px solid var(--navy2); }
+.tf-c.foe { border-top: 5px solid var(--red); }
+.tf-c.on { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(245,197,24,.45); }
+.tf-c.down { opacity: .5; }
+.tf-c small { color: var(--muted); font-size: 13px; }
+.tf-hp { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; }
+.tf-hp i { display: block; height: 100%; background: var(--olive); }
+.tf-round { margin: 14px 0 4px; font-family: "Bebas Neue", Impact, sans-serif; font-size: 20px; letter-spacing: .08em; color: var(--muted); }
+.tf-box { margin-top: 10px; min-height: 150px; }
+
+@media (max-width: 560px) {
+  .tcard { padding: 16px; }
+  .tf-strip { grid-template-columns: repeat(2, 1fr); }
+  .tcheat td:first-child { width: 46%; }
+}

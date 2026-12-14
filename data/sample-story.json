@@ -1,0 +1,72 @@
+{
+  "app": "questkit-story",
+  "version": 1,
+  "id": "sample",
+  "title": "Sample: The Runaway Goat",
+  "summary": "A tiny practice story to try the Play tab. The troupe's goat has run off into the market, and a pair of chicken thieves are using the confusion.",
+  "people": [
+    { "name": "Madame Lune, troupe leader", "wants": "Her goat back before the show", "play": "Dramatic and warm. Calls everyone \"my stars\"." },
+    { "name": "Bodo, market trader", "wants": "Someone to pay for his cabbages", "play": "Grumbles, then softens if anyone is polite." }
+  ],
+  "clues": [
+    { "id": "hoof", "text": "Goat hoofprints lead toward the cabbage stall." },
+    { "id": "feathers", "text": "Chicken feathers behind the stall: someone else is up to something." }
+  ],
+  "handouts": [
+    { "id": "poster", "t": "Lost goat poster", "html": "<div class=\"page\" style=\"width:560px;padding:36px;background:#fff;font-family:Georgia,serif;text-align:center\"><h1 style=\"font-size:44px;margin:0\">LOST GOAT</h1><p style=\"font-size:22px\">Answers to Biscuit. Likes hats.</p><p>Reward: free tickets to the show.</p></div>" }
+  ],
+  "monsters": {
+    "thief": { "name": "Chicken thief", "ac": 11, "hp": 5, "init": 1, "atk": "+3 to hit, 1d4+1 (stick)", "note": "Runs away at 0 HP, dropping a sack of very angry chickens." }
+  },
+  "scenes": [
+    {
+      "id": "market",
+      "title": "The busy market",
+      "kind": "thinking",
+      "time": "10 min",
+      "goal": "Find out where the goat went.",
+      "read": [
+        "The market is loud and crowded. Somewhere in the noise, you hear a goat bleat, then a crash of cabbages.",
+        "Madame Lune grabs your arm. \"My stars, Biscuit is loose! The show starts in an hour!\""
+      ],
+      "do": [
+        "Let them ask around. Bodo is angry about his cabbages, but points the way if they are polite."
+      ],
+      "rolls": [
+        { "skill": "Perception", "dc": 10, "why": "spot hoofprints in the mud", "yes": "Give them the hoofprints clue.", "no": "Bodo shouts \"It went THAT way!\" and points." },
+        { "skill": "Persuasion", "dc": 12, "why": "calm Bodo down", "yes": "He forgives the cabbages and mentions he saw strangers with sacks.", "no": "He grumbles, but still points the way." }
+      ],
+      "clues": ["hoof"],
+      "handouts": ["poster"],
+      "offscript": [
+        "If they try to catch the goat with food: great idea, give them advantage on the next roll."
+      ]
+    },
+    {
+      "id": "stall",
+      "title": "Behind the cabbage stall",
+      "kind": "action",
+      "time": "10 min",
+      "goal": "Get the goat back and stop the thieves.",
+      "read": [
+        "Behind the stall, Biscuit is happily eating a hat. Next to her, two people in muddy cloaks are stuffing chickens into sacks. They freeze. Then they reach for their sticks."
+      ],
+      "do": [
+        "Start the fight with the button below. Each thief runs away at 0 HP.",
+        "After the fight, Biscuit trots back to the wagon as if nothing happened."
+      ],
+      "rolls": [
+        { "skill": "Animal Handling", "dc": 10, "why": "get Biscuit to follow", "yes": "Biscuit follows like a puppy.", "no": "Biscuit takes the hat with her and won't give it back." }
+      ],
+      "clues": ["feathers"],
+      "fight": [{ "m": "thief", "n": 2 }],
+      "offscript": [
+        "If they talk instead of fight: the thieves are hungry, not mean. A good Persuasion roll and they give the chickens back."
+      ]
+    }
+  ],
+  "offscript": [
+    "Stuck? Madame Lune turns up and suggests where to look next.",
+    "Someone not in the story? Make them a market trader with one opinion and one bit of gossip."
+  ]
+}

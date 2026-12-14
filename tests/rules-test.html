@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rules test</title>
+<meta name="robots" content="noindex, nofollow">
+</head>
+<body>
+<h1>Rules test</h1>
+<pre id="out">Running...</pre>
+<script src="../js/core.js"></script>
+<script src="../data/races.js"></script>
+<script src="../data/classes.js"></script>
+<script src="../js/rules.js"></script>
+<script src="rules-test.js"></script>
+<script>
+  var out = document.getElementById("out");
+  try { out.textContent = JSON.stringify(rulesTest(), null, 1); }
+  catch (e) { out.textContent = "CRASH: " + e.message + "\n" + e.stack; }
+</script>
+</body>
+</html>
