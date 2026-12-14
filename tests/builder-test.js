@@ -91,6 +91,31 @@ window.builderTest = function () {
   var ex = window.BUILDER.state().H.picks.expertise, known = window.BUILDER.state().H.skills.concat(window.BUILDER.state().H.raceSkills, ["Performance", "Thieves' Tools"]);
   ex.forEach(function (s) { if (known.indexOf(s) < 0) errs.push("expertise on an unknown skill: " + s); });
 
+  // ---- the Ranger picks an enemy and home ground on the skills step ----
+  toStart();
+  click('[data-a="cls"][data-v="ranger"]'); click('[data-a="next"]');
+  click('[data-a="race"][data-v="human"]'); click('[data-a="next"]');
+  var hp = function () { return window.BUILDER.state().H.picks; };
+  if (hp().enemy !== "construct" || hp().terrain !== "mountain") errs.push("ranger: picks not on the defaults: " + JSON.stringify(hp()));
+  if (qa('[data-a="choose"][data-g="enemy"]').length !== 13) errs.push("ranger: want 13 enemy chips");
+  if (qa('[data-a="choose"][data-g="terrain"]').length !== 8) errs.push("ranger: want 8 terrain chips");
+  if (!nextOn()) errs.push("ranger: Next off with the default picks");
+  click('[data-a="choose"][data-g="enemy"][data-v="beast"]');
+  click('[data-a="choose"][data-g="terrain"][data-v="swamp"]');
+  if (qa('[data-a="choose"].bchip.on').length !== 2) errs.push("ranger: want 2 picks lit");
+  if (!/Swamp Guide:/.test(q("#tapp").textContent)) errs.push("ranger: the swamp note is missing");
+  if (hp().enemy !== "beast" || hp().terrain !== "swamp") errs.push("ranger: picks didn't change");
+  click('[data-a="next"]'); click('[data-a="next"]'); type("#bName", "Test Ranger"); click('[data-a="next"]');
+  var rs = OP.Rules.build(window.BUILDER.state().H, 1);
+  if (rs.powers[0].fun !== "Beast Tracker" || rs.powers[1].fun !== "Swamp Guide") errs.push("ranger: sheet powers " + rs.powers[0].fun + ", " + rs.powers[1].fun);
+  if (!/Beast Tracker/.test(q("#tapp").textContent)) errs.push("ranger: done page doesn't show Beast Tracker");
+  // Another class drops the Ranger picks.
+  toStart();
+  click('[data-a="cls"][data-v="fighter"]'); click('[data-a="next"]');
+  click('[data-a="race"][data-v="human"]'); click('[data-a="next"]');
+  if ("enemy" in hp() || "terrain" in hp()) errs.push("fighter kept Ranger picks");
+  if (qa('[data-a="choose"]').length) errs.push("fighter shows Ranger picks");
+
   // ---- a name that looks like code shows as plain text ----
   click('[data-a="next"]'); click('[data-a="next"]');
   type("#bName", "<img src=x onerror=window.__bad=1>");

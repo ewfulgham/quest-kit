@@ -188,6 +188,32 @@ window.rulesTest = function () {
   eq("no party level", R.build({ cls: "fighter", race: "human", level: 2 }).level, 2);
   eq("rogue expertise fallback", skillMap(R.build({ cls: "rogue", race: "human", skills: ["Perception"] }))["Perception"], 5);
 
+  // Ranger choices: every option builds, and the powers and canDo follow it.
+  var RG = CLASSES.ranger.choose;
+  function ranger(p) { return R.build({ cls: "ranger", race: "human", skills: ["Stealth", "Survival", "Perception"], picks: p }, 1); }
+  var r0 = ranger({});
+  eq("ranger default enemy", power(r0, "Favored Enemy: Constructs").text.indexOf("Clockwork machines") === 0, true);
+  eq("ranger default home", r0.canDo.indexOf("Never get lost in the mountains.") >= 0, true);
+  RG.enemy.opts.forEach(function (e) {
+    RG.terrain.opts.forEach(function (t) {
+      var s = ranger({ enemy: e.id, terrain: t.id }), pe = power(s, e.srd), pt = power(s, t.srd);
+      eq("ranger " + e.id + " choice", s.choices.enemy, e.id);
+      eq("ranger " + t.id + " choice", s.choices.terrain, t.id);
+      eq("ranger " + e.id + " power name", pe.fun, e.fun);
+      eq("ranger " + t.id + " power name", pt.fun, t.fun);
+      has("ranger " + e.id + " text", pe.text, e.word + ": advantage");
+      has("ranger " + t.id + " text", pt.text, "In " + t.word + ":");
+      eq("ranger " + t.id + " canDo", s.canDo.indexOf("Never get lost in " + t.word + ".") >= 0, true);
+      checks++; if (/\{\w/.test(s.powers.map(function (p) { return p.fun + p.text; }).join("") + s.canDo.join(""))) errs.push("ranger " + e.id + "/" + t.id + ": a {token} left in the text");
+    });
+  });
+  [{ enemy: "dragonz" }, { enemy: ["beast"] }, { terrain: "constructor" }, { enemy: null, terrain: 5 }].forEach(function (p, i) {
+    var s = ranger(p);
+    eq("ranger junk pick " + i + " enemy", s.choices.enemy, "construct");
+    eq("ranger junk pick " + i + " terrain", s.choices.terrain, "mountain");
+  });
+  eq("bard has no choices", JSON.stringify(R.build({ cls: "bard", race: "human" }).choices), "{}");
+
   // Junk from the room must not crash anything.
   [null, {}, { cls: "constructor", race: "elf" }, { cls: "bard", race: "__proto__" },
    { cls: "bard", race: "elf", skills: "Stealth", raceSkills: 5, picks: { expertise: "x" } },

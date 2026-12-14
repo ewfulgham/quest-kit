@@ -4,7 +4,8 @@
      { cls: "bard", race: "half-elf", level: 1,
        skills: ["Persuasion", ...],          // class skills the player picked
        raceSkills: [...],                    // race skill picks (Half-Elf)
-       picks: { expertise: [...], lore: [...] } }   // later picks
+       picks: { expertise: [...], lore: [...],     // later picks
+                enemy: "beast", terrain: "forest" } } // Ranger choices (C.choose)
    Everything else (scores, HP, AC, bonuses, spell DC) is worked out
    here, so changing the race or level can never leave a stale number.
    The sheet has the same shape as Songbird's OP.Sheet.build().
@@ -81,6 +82,16 @@
   // class defaults, then any other valid skill. Valid means a skill the
   // hero knows (from "known", like Expertise) or doesn't know yet (from
   // "any", like new skills).
+  // A one-of-a-list choice (C.choose[key]): the hero's pick if it's on the
+  // list, else the class default. Unknown ids can't break a sheet.
+  function chosen(C, hero, key) {
+    var spec = C.choose && C.choose[key];
+    if (!spec) return null;
+    var v = (hero.picks || {})[key], def = null, hit = null;
+    spec.opts.forEach(function (o) { if (o.id === v) hit = o; if (o.id === spec.def) def = o; });
+    return hit || def;
+  }
+
   function resolvePicks(spec, mine, known) {
     var ok = function (s) { return abOf(s) && (spec.from === "known") === (known.indexOf(s) >= 0); };
     var out = [];
@@ -255,6 +266,7 @@
         if (k === "list") return pickList(arg).map(function (s) { return s + " " + sign(skillBonus(s)); }).join(", ");
         if (k === "sum") return sign(sum(arg));
         if (k === "lvl") return +arg * level;
+        if (k === "choose") { var o = chosen(C, hero, arg); return o ? o.word : all; }
         return all;
       });
     }
@@ -265,8 +277,9 @@
 
     var powers = [], tips = [];
     feats.forEach(function (x) {
-      var ch = x.ch;
+      var ch = x.ch, o = ch.choose ? chosen(C, hero, ch.choose) : null;
       if (/^Spell slots/i.test(ch.fun)) return;            // shown by magic.slots
+      if (o) ch = { fun: o.fun, srd: o.srd, kind: ch.kind, text: ch.text, uses: ch.uses, upd: ch.upd };
       var p = { fun: ch.fun, srd: ch.srd, kind: x.lv === 1 ? ch.kind || "" : "New at level " + x.lv, text: fill(ch.text), uses: uses(ch), lv: x.lv };
       var prev = ch.upd ? powers.filter(function (q) { return q.srd === ch.srd; })[0] : null;
       if (prev) { prev.fun = p.fun; prev.text = p.text; prev.uses = p.uses || prev.uses; prev.lv = x.lv; prev.kind = "Better at level " + x.lv; return; }
@@ -278,8 +291,11 @@
     var L1 = C.lv[1];
     var traits = R.traits.concat(L1.traits || []).map(function (t) { return [t[0], fill(t[1])]; });
 
+    var choices = {};
+    Object.keys(C.choose || {}).forEach(function (k) { choices[k] = chosen(C, hero, k).id; });
+
     return {
-      id: hero.cls, race_id: hero.race, level: level, nick: C.nick, cls: C.cls, race: R.name,
+      id: hero.cls, race_id: hero.race, choices: choices, level: level, nick: C.nick, cls: C.cls, race: R.name,
       abil: abil, saves: C.saves, hitDie: C.hitDie, prof: prof,
       hp: hp, ac: ac, acNote: A.name, speed: speed, init: init,
       skills: skills, attacks: attacks, magic: magic, powers: powers,

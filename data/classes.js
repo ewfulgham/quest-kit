@@ -8,6 +8,10 @@
    prio:  most important scores first; flexible race +1s go here.
    skillPick: how many class skills the player picks, and from where.
    picks: choices made at later levels, with defaults.
+   choose: one-of-a-list choices made in the builder (the Ranger's enemy
+          and home ground). The hero stores the option's id in
+          picks[key]; a power with choose: key takes that option's fun
+          and srd, and {choose:key} in text gives the option's word.
    attacks[].ab: "str", "dex" or "finesse" (whichever is higher).
    armor: AC = base + the scores in add (dexMax caps Dexterity).
    slots: spell slots per day by level, { spell level: count }.
@@ -185,7 +189,7 @@ window.CLASSES = {
   /* ------------------------------------------------------------------ */
   ranger: {
     nick: "The Scout", cls: "Ranger", forWho: "maker", difficulty: "Medium",
-    pitch: "The eyes of the team: a sharp-eyed archer who reads tracks, knows the mountains, and never misses a detail.",
+    pitch: "The eyes of the team: a sharp-eyed archer who reads tracks, knows the wild, and never misses a detail.",
     names: ["Ash Farrow", "Wren Hollis", "Jory Fenwick"],
     look: "A long scout's coat with a dozen pockets, a spyglass, and a longbow across your back.",
     why: ["You mapped every mountain pass the troupe travels", "You tracked a pack of wolves for a whole winter", "You're the best shot in the troupe, and you know it"],
@@ -194,6 +198,39 @@ window.CLASSES = {
     saves: ["str", "dex"], hitDie: "d10", cast: "wis", castFrom: 2,
     skillPick: { n: 3, from: ["Animal Handling", "Athletics", "Insight", "Investigation", "Nature", "Perception", "Stealth", "Survival"], def: ["Stealth", "Survival", "Perception"] },
     picks: {},
+    choose: {
+      enemy: {
+        label: "Favorite enemy", note: "Your hero has studied one kind of creature: tracking it is easy, and you know its secrets.", def: "construct",
+        opts: [
+          { id: "aberration", fun: "Strange Thing Hunter", srd: "Favored Enemy: Aberrations", word: "Strange creatures from beyond, like tentacled mind-readers" },
+          { id: "beast", fun: "Beast Tracker", srd: "Favored Enemy: Beasts", word: "Animals and wild beasts" },
+          { id: "celestial", fun: "Star Watcher", srd: "Favored Enemy: Celestials", word: "Heavenly beings like angels and sky spirits" },
+          { id: "construct", fun: "Machine Hunter", srd: "Favored Enemy: Constructs", word: "Clockwork machines and enchanted objects" },
+          { id: "dragon", fun: "Dragon Hunter", srd: "Favored Enemy: Dragons", word: "Dragons and dragon-kin" },
+          { id: "elemental", fun: "Storm Chaser", srd: "Favored Enemy: Elementals", word: "Living fire, water, earth and air" },
+          { id: "fey", fun: "Fairy Finder", srd: "Favored Enemy: Fey", word: "Fairies, pixies and other magical folk" },
+          { id: "fiend", fun: "Shadow Hunter", srd: "Favored Enemy: Fiends", word: "Devils, demons and other wicked creatures" },
+          { id: "giant", fun: "Giant Hunter", srd: "Favored Enemy: Giants", word: "Giants, ogres and trolls" },
+          { id: "monstrosity", fun: "Monster Hunter", srd: "Favored Enemy: Monstrosities", word: "Monsters like owlbears, griffons and basilisks" },
+          { id: "ooze", fun: "Slime Hunter", srd: "Favored Enemy: Oozes", word: "Oozes, slimes and jellies" },
+          { id: "plant", fun: "Plant Hunter", srd: "Favored Enemy: Plants", word: "Walking trees, creeping vines and grabby plants" },
+          { id: "undead", fun: "Ghost Hunter", srd: "Favored Enemy: Undead", word: "Ghosts, skeletons and zombies" }
+        ]
+      },
+      terrain: {
+        label: "Home ground", note: "The kind of wild place your hero knows best.", def: "mountain",
+        opts: [
+          { id: "arctic", fun: "Ice Guide", srd: "Natural Explorer: Arctic", word: "the frozen north" },
+          { id: "coast", fun: "Coast Guide", srd: "Natural Explorer: Coast", word: "the coast" },
+          { id: "desert", fun: "Desert Guide", srd: "Natural Explorer: Desert", word: "the desert" },
+          { id: "forest", fun: "Forest Guide", srd: "Natural Explorer: Forest", word: "the forest" },
+          { id: "grassland", fun: "Grassland Guide", srd: "Natural Explorer: Grassland", word: "the grasslands" },
+          { id: "mountain", fun: "Mountain Guide", srd: "Natural Explorer: Mountains", word: "the mountains" },
+          { id: "swamp", fun: "Swamp Guide", srd: "Natural Explorer: Swamp", word: "the swamp" },
+          { id: "underdark", fun: "Underground Guide", srd: "Natural Explorer: Underdark", word: "the deep caves underground" }
+        ]
+      }
+    },
     armor: { name: "leather coat", base: 11, add: ["dex"] },
     attacks: [
       { name: "Longbow", die: "1d8", ab: "dex", ranged: true, note: "range 150/600 ft" },
@@ -208,11 +245,11 @@ window.CLASSES = {
           "Fight up close with your <b>shortsword</b>.",
           "Spot hidden things (Perception {skill:Perception}) and sneak (Stealth {skill:Stealth}).",
           "Track footprints and follow trails (Survival {skill:Survival}).",
-          "Never get lost in the mountains."
+          "Never get lost in {choose:terrain}."
         ],
         powers: [
-          { fun: "Machine Hunter", srd: "Favored Enemy: Constructs", kind: "Always on", text: "Clockwork machines and enchanted objects: advantage on Survival checks to track them and Intelligence checks to remember facts about them." },
-          { fun: "Mountain Guide", srd: "Natural Explorer: Mountains", kind: "Always on", text: "In the mountains: your group can't get lost, rough ground doesn't slow you down, and your bonus counts double on checks about the mountains." }
+          { fun: "Machine Hunter", srd: "Favored Enemy: Constructs", choose: "enemy", kind: "Always on", text: "{choose:enemy}: advantage on Survival checks to track them and Intelligence checks to remember facts about them." },
+          { fun: "Mountain Guide", srd: "Natural Explorer: Mountains", choose: "terrain", kind: "Always on", text: "In {choose:terrain}: your group can't get lost, rough ground doesn't slow you down, and your bonus counts double on checks about {choose:terrain}." }
         ],
         traits: [],
         gear: "Leather coat (armor), longbow + 20 arrows, shortsword, spyglass, 50 ft of rope, 1 Potion of Healing (heals 2d4+2), 10 coins"

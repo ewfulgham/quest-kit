@@ -894,14 +894,21 @@
     setTimeout(function () { out.classList.remove("pop"); }, 400);
     hdShow();
   }
-  function hdHistory() {
-    var l = Array.isArray(dm.myRolls) ? dm.myRolls.slice(1) : [];   // the newest is shown above
-    if (!l.length) return "";
-    return '<div class="hdhist"><div class="qsec-h"><b>My earlier rolls</b><button class="btn small" data-a="hdclear">Clear</button></div><ul>' +
+  // all: the whole list (opened from History); otherwise the newest is shown above it.
+  function hdHistory(all) {
+    var l = Array.isArray(dm.myRolls) ? dm.myRolls.slice(all ? 0 : 1) : [];
+    if (!l.length) return all ? '<p class="pnote">No rolls yet. Your rolls show here, on this computer only.</p>' : "";
+    return '<div class="hdhist"><div class="qsec-h"><b>' + (all ? "The last 20, on this computer" : "My earlier rolls") + '</b><button class="btn small" data-a="hdclear">Clear</button></div><ul>' +
       l.map(function (x) { return "<li><b>" + E(String(x.total)) + "</b> " + E(String(x.label)) + ' <span class="muted small">' + E(new Date(x.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })) + "</span></li>"; }).join("") + "</ul></div>";
+  }
+  function hdShowAll() {
+    var p = $("#hdPop");
+    p.innerHTML = '<button class="pop-x" data-a="hdclose" aria-label="Close">&times;</button><div class="ptitle">My rolls</div>' + hdHistory(true);
+    p.hidden = false; hd.all = true;
   }
   function hdShow() {
     var r = hd.last, p = $("#hdPop"); if (!r) return;
+    hd.all = false;
     var dice = r.dice.map(function (x) {
       return x.rolls.length > 1 ? '<span class="pair">' + x.rolls.map(function (v, i) { return '<span class="pd' + (v !== x.kept || (i === 1 && x.rolls[0] === x.kept) ? " drop" : "") + '">' + v + "</span>"; }).join("") + "</span>"
         : '<span class="pd">' + x.kept + "</span>";
@@ -1051,7 +1058,10 @@
       case "hdroll": hdRoll(); break;
       case "hdlast": if ($("#hdPop").hidden) hdShow(); else $("#hdPop").hidden = true; break;
       case "hdclose": $("#hdPop").hidden = true; break;
-      case "hdclear": dm.myRolls = dm.myRolls && dm.myRolls.length ? dm.myRolls.slice(0, 1) : []; saveDm(); hdShow(); break;
+      case "hdhist": if (!$("#hdPop").hidden && hd.all) $("#hdPop").hidden = true; else hdShowAll(); break;
+      case "hdclear":
+        if (hd.all) { dm.myRolls = []; saveDm(); hdShowAll(); break; }
+        dm.myRolls = dm.myRolls && dm.myRolls.length ? dm.myRolls.slice(0, 1) : []; saveDm(); hdShow(); break;
     }
   });
   document.addEventListener("keydown", function (e) {

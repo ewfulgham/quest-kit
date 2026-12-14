@@ -50,6 +50,8 @@ small { font-size: .82em; }
 .hdice.adv .hdroll { box-shadow: 0 0 0 2px #7dd38f; } .hdice.dis .hdroll { box-shadow: 0 0 0 2px #f0a090; }
 #hdOut { min-width: 46px; height: 32px; background: transparent; border: 0; color: #fff; font-family: "Bebas Neue", Impact, sans-serif; font-size: 30px; line-height: 32px; cursor: pointer; padding: 0 4px; }
 #hdOut.nat20 { color: #7dff9a; } #hdOut.nat1 { color: #ff8a7a; }
+.hdhistbtn { height: 32px; background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.4); border-radius: 7px; padding: 0 10px; font-size: 14px; cursor: pointer; }
+.hdhistbtn:hover { background: rgba(255,255,255,.12); }
 #hdOut.pop { animation: pop .35s ease; }
 .hdpop { position: absolute; right: 16px; top: calc(100% + 6px); z-index: 40; width: min(340px, calc(100vw - 32px)); background: var(--card); color: var(--ink); border: 2px solid var(--navy); border-radius: 12px; box-shadow: 0 8px 28px rgba(0,0,0,.28); padding: 12px 14px 12px; }
 .hdpop[hidden] { display: none; }

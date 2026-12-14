@@ -62,6 +62,7 @@
     });
   }
   function seq(list) { return list.reduce(function (p, f) { return p.then(f); }, Promise.resolve()); }
+  function ranger(picks) { return { cls: "ranger", race: "human", level: 1, skills: ["Stealth", "Survival", "Perception"], raceSkills: [], picks: picks, name: "Quill", look: "", why: "", at: now() }; }
   function hero(name) { return { cls: "bard", race: "half-elf", level: 1, skills: ["Persuasion", "Acrobatics"], raceSkills: ["Stealth"], picks: { expertise: ["Performance", "Acrobatics"] }, name: name, look: "", why: "For the show", at: now() }; }
   function custom() {
     return { cls: "custom", race: "custom", level: 1, skills: ["Stealth"], name: "Gale", look: "", why: "", at: now(),
@@ -139,6 +140,11 @@
       function () { return t("a", "set", R + "heroes/" + U.a, with_(hero("Quill"), "level", 4), false, "level 4"); },
       function () { return t("a", "set", R + "heroes/" + U.a, with_(hero("Quill"), "skills", ["Flying"]), false, "made-up skill"); },
       function () { return t("a", "set", R + "heroes/" + U.a, with_(hero("Quill"), "look", many("x", 301)), false, "look too long"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, ranger({ enemy: "beast", terrain: "swamp" }), true, "ranger with an enemy and home ground"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, ranger({ enemy: "dragonz" }), false, "made-up ranger enemy"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, ranger({ terrain: "moon" }), false, "made-up home ground"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, ranger({ enemy: ["beast"] }), false, "ranger enemy as a list"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, hero("Quill"), true, "back to the bard"); },
       function () { return t("a", "set", R + "hp/" + U.a, { hp: "5" }, false, "hp as text"); },
       function () { return t("a", "set", R + "hp/" + U.a, { hp: 1000 }, false, "hp 1000"); },
       function () { return t("a", "set", R + "hp/" + U.a, { hp: 2.5 }, false, "hp 2.5"); },

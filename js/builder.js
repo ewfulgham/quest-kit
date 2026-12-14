@@ -278,6 +278,11 @@
       });
       H.picks.expertise = ex.slice(0, 2);
     } else delete H.picks.expertise;
+    ["enemy", "terrain"].forEach(function (k) {   // the Ranger's choices (C.choose)
+      var spec = C().choose && C().choose[k];
+      if (!spec) delete H.picks[k];
+      else if (!spec.opts.some(function (o) { return o.id === H.picks[k]; })) H.picks[k] = spec.def;
+    });
   }
 
   function stepDone(id) {
@@ -361,6 +366,14 @@
       out += "<h2>Star Skills: your best 2 " + counter(ex.length, 2) + "</h2><p class=\"tnote\">These get double the bonus.</p>" +
         '<div class="bchips">' + knownNow().map(function (s) { return chip(s, ex.indexOf(s) >= 0, "ex"); }).join("") + "</div>";
     }
+    Object.keys(c.choose || {}).forEach(function (k) {
+      var spec = c.choose[k], cur = spec.opts.filter(function (o) { return o.id === H.picks[k]; })[0];
+      out += "<h2>" + E(spec.label) + "</h2><p class=\"tnote\">" + E(spec.note) + "</p>" +
+        '<div class="bchips">' + spec.opts.map(function (o) {
+          return '<button class="bchip' + (o === cur ? " on" : "") + '" data-a="choose" data-g="' + k + '" data-v="' + E(o.id) + '">' + E(o.fun) + "</button>";
+        }).join("") + "</div>" +
+        (cur ? '<p class="tnote"><b>' + E(cur.fun) + ":</b> " + E(cur.word) + "</p>" : "");
+    });
     return out + '<p class="bhint">' + E(hint) + "</p>";
   }
 
@@ -509,6 +522,10 @@
         else if (g === "race") toggle(H.raceSkills, v, raceN());
         else toggle(H.picks.expertise, v, 2);
         fixSkills(false);
+        break;
+      case "choose":
+        var ck = t.getAttribute("data-g"), cs = C().choose && C().choose[ck];
+        if (cs && cs.opts.some(function (o) { return o.id === v; })) H.picks[ck] = v;
         break;
       case "why": H.why = v; break;
       case "name": H.name = v; break;
