@@ -387,6 +387,29 @@ window.dmTest = function () {
     return room.once("kick/zmoveB").then(function (t) { if (t) errs.push("Delete left the send-out time behind"); });
     if (!modalHidden()) errs.push("sheet still open after Remove");
   }).then(function () {
+    // ---- a device that already plays a hero switches to another (the DM says yes) ----
+    var h = JSON.parse(JSON.stringify(D.heroes[u0]));
+    var ha = JSON.parse(JSON.stringify(h)); ha.name = "Switch From"; ha.at = room.now();
+    var hb = JSON.parse(JSON.stringify(h)); hb.name = "Switch To"; hb.at = room.now() + 1;
+    room.set("heroes/zswA", ha); room.set("hp/zswA", { hp: 5 }); room.set("notes/zswA/k1", { from: "p", text: "old notes", at: room.now() });
+    room.set("heroes/zswB", hb); room.set("hp/zswB", { hp: 2 });
+    room.set("players/zswA", { seen: room.now(), claim: "zswB" });
+    tab("table");
+    return until(function () { return q('[data-a="claimok"][data-u="zswA"]'); });
+  }).then(function () {
+    var c = q('[data-a="claimok"][data-u="zswA"]');
+    if (!c) { errs.push("no switch box for a device that has a hero"); return; }
+    if (!/Switch From's device wants to play Switch To instead/.test(c.parentNode.textContent)) errs.push("switch box text: " + c.parentNode.textContent);
+    c.click();
+    return wait(150);
+  }).then(function () {
+    var d = S().D;
+    if (!d.heroes.zswA || d.heroes.zswA.name !== "Switch To") errs.push("switch: device didn't get the new hero");
+    if (d.heroes.zswB || d.hp.zswB || d.players.zswB) errs.push("switch: the hero's old spot wasn't cleared");
+    if (!d.hp.zswA || d.hp.zswA.hp !== 2) errs.push("switch: HP is not the new hero's: " + JSON.stringify(d.hp.zswA));
+    if (d.notes.zswA) errs.push("switch: the old hero's notes stayed");
+    if (q('[data-a="claimok"][data-u="zswA"]')) errs.push("switch box still showing after yes");
+  }).then(function () {
     // ---- a hero made from scratch: review, send back, edit, approve ----
     tab("table");
     room.set("heroes/zcustT", { cls: "custom", race: "custom", level: 1, skills: ["Stealth"], name: "Zed Custom", look: "", why: "", at: room.now(),
@@ -429,7 +452,7 @@ window.dmTest = function () {
     if (!q('[data-a="review"][data-u="zcustT"]')) errs.push("a changed custom hero didn't need approval again");
   }).then(function () {
     // ---- clean up ----
-    ["zmoveA", "zmoveB", "zmoveC", "zcustT"].forEach(function (k) { ["heroes/", "hp/", "notes/", "players/", "sheets/", "kick/", "approved/"].forEach(function (p) { room.remove(p + k); }); });
+    ["zmoveA", "zmoveB", "zmoveC", "zcustT", "zswA", "zswB"].forEach(function (k) { ["heroes/", "hp/", "notes/", "players/", "sheets/", "kick/", "approved/"].forEach(function (p) { room.remove(p + k); }); });
     ["clues/zjunk", "notes/" + u0 + "/zjunk", "rolls/zjunk", "heroes/zjunk", "handouts/zjunk"].forEach(function (p) { room.remove(p); });
     room.set("dm/notes", notesBefore);
     room.update("meta", { level: lvBefore || null });

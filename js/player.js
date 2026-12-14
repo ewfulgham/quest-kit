@@ -125,15 +125,20 @@
     }, function () { err = "Couldn't reach the game. Check the internet and try again."; leave(); joinScreen(); });
   }
   function claim(hid) {
-    var u = room.uid, asked = false;
+    var u = room.uid, asked = false, had = !!D.heroes[u], want = D.heroes[hid] || {};
     room.set("players/" + u, { seen: room.now(), claim: hid }).then(function () {
       asked = true; screen = "claim";
       show('<div class="pjoin"><div class="pbrand">ASKING THE DM...</div><p>Waiting for the DM to say yes to <b>' + E(heroName(hid)) + "</b> on this device.</p>" +
         '<button class="btn small" data-a="claimcancel">Cancel</button></div>');
     }, function () { pickScreen("That hero isn't in the game any more."); });
     // The DM moved the hero here: play. The DM said no: the request is gone.
+    // A device that already has a hero waits for the one it asked for to arrive
+    // (its own hero is there from the start, so that alone means nothing).
     claimOffs.push(room.on("heroes/" + u, function (h) {
-      if (h && screen === "claim") { claimStop(); offs.forEach(function (f) { f(); }); offs = []; D.heroes[u] = h; listen(); screen = "main"; heartbeat(); render(); }
+      if (h && screen === "claim" && (!had || (h.at === want.at && h.name === want.name))) {
+        claimStop();
+        // The hero builder on this device now edits the hero being played.
+        OP.Store.setLocal("questkit.hero.v1." + u, { step: "done", hero: JSON.parse(JSON.stringify(h)) }); offs.forEach(function (f) { f(); }); offs = []; D.heroes[u] = h; listen(); screen = "main"; heartbeat(); render(); }
     }));
     claimOffs.push(room.on("players/" + u, function (v) {
       if (asked && screen === "claim" && !v) pickScreen("The DM said no. Ask them, or make a new hero.");

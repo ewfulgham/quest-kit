@@ -746,7 +746,7 @@
   function claims() {
     return Object.keys(D.players).filter(function (k) {
       var c = D.players[k] && D.players[k].claim;
-      return typeof c === "string" && k !== c && D.heroes[c] && !D.heroes[k];
+      return typeof c === "string" && k !== c && D.heroes[c];   // k may already play a hero: then it's a switch
     });
   }
   /* ---------- custom heroes: review, edit, approve or send back ---------- */
@@ -840,6 +840,9 @@
   function claimsHTML() {
     return claims().map(function (k) {
       var old = D.players[k].claim;
+      if (D.heroes[k]) return '<div class="dmclaim"><p><b>' + E(heroName(k)) + "'s device wants to play " + E(heroName(old)) + " instead.</b> " +
+        "If you say yes, " + E(heroName(k)) + " leaves the room. " + (online(old) ? "Careful: " + E(heroName(old)) + "'s app is open on another device right now." : "") + "</p>" +
+        '<button class="btn primary small" data-a="claimok" data-u="' + E(k) + '">Yes, switch to ' + E(heroName(old)) + '</button><button class="btn small" data-a="claimno" data-u="' + E(k) + '">No</button></div>';
       return '<div class="dmclaim"><p><b>A new device says it\'s ' + E(heroName(old)) + ".</b> " +
         (online(old) ? "Careful: " + E(heroName(old)) + "'s app is open on another device right now." : "Say yes if that's their new phone or tablet.") + "</p>" +
         '<button class="btn primary small" data-a="claimok" data-u="' + E(k) + '">Yes, move ' + E(heroName(old)) + '</button><button class="btn small" data-a="claimno" data-u="' + E(k) + '">No</button></div>';
@@ -848,13 +851,18 @@
   // Copy the hero and everything that's theirs to the new device, then clear the old one.
   function moveHero(nu) {
     var p = D.players[nu], old = p && p.claim;
-    if (!old || !D.heroes[old] || D.heroes[nu]) return;
+    if (!old || !D.heroes[old]) return;
+    var sw = !!D.heroes[nu];                    // the device's own hero leaves the room
     room.set("heroes/" + nu, D.heroes[old]);
-    if (D.hp[old]) room.set("hp/" + nu, D.hp[old]);
-    if (D.sheets[old]) room.set("sheets/" + nu, D.sheets[old]);
-    if (D.approved[old]) room.set("approved/" + nu, D.approved[old]);
-    if (D.notes[old]) room.set("notes/" + nu, D.notes[old]);
+    ["hp", "sheets", "approved", "notes"].forEach(function (x) {
+      if (D[x][old]) room.set(x + "/" + nu, D[x][old]);
+      else if (sw && D[x][nu]) room.remove(x + "/" + nu);
+    });
     var c = D.combat, e = c && c.order && c.order["h_" + old];
+    if (sw && !e && c && c.order && c.order["h_" + nu]) {
+      if (c.cur === "h_" + nu) room.set("combat/cur", null);
+      room.remove("combat/order/h_" + nu);
+    }
     if (e) {
       room.set("combat/order/h_" + nu, { name: e.name, hero: nu, init: typeof e.init === "number" ? e.init : null, out: !!e.out });
       if (c.cur === "h_" + old) room.set("combat/cur", "h_" + nu);
@@ -865,8 +873,8 @@
       if (k !== nu && D.players[k] && D.players[k].claim === old) room.remove("players/" + k);
     });
     ["notes/", "sheets/", "hp/", "players/", "kick/", "heroes/"].forEach(function (x) { room.remove(x + old); });
-    if (dm.readP[old]) { dm.readP[nu] = dm.readP[old]; delete dm.readP[old]; }
-    if (dm.thread === old) dm.thread = nu;
+    if (dm.readP[old]) { dm.readP[nu] = dm.readP[old]; delete dm.readP[old]; } else delete dm.readP[nu];
+    if (dm.thread === old) dm.thread = nu; else if (dm.thread === nu) dm.thread = null;
     saveDm();
   }
   // Take a hero out of the room. Their app sees the hero gone and offers to make a new one.
