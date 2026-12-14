@@ -23,7 +23,7 @@
     ["attacks", "Attacks and powers"], ["look", "Your look"], ["name", "Your name"]];
   function steps() { return H.cls === "custom" ? STEPS_CUSTOM : STEPS_STD; }
   var CUSTOM_C = { nick: "Your own hero", cls: "Create your own", difficulty: "You decide everything (the DM checks it)",
-    pitch: "Make up your own kind of hero. You name it, roll its scores and write its powers. The DM checks it before it plays.",
+    pitch: "Make up your own kind of hero, or start from a class and change it. You name it, roll its scores and write its powers. The DM checks it before it plays.",
     look: "", names: ["Juniper", "Bram", "Pepper", "Moss", "Tally", "Quince", "Wren", "Fennick"],
     why: ["I ran away to join the show.", "The troupe found me, and I never left.", "I'm looking for someone, and the troupe goes everywhere."] };
   var ABIL_WHAT = { str: "muscle", dex: "quick and sneaky", con: "tough", int: "smart", wis: "notices things", cha: "charm" };
@@ -69,30 +69,91 @@
   /* ---------------- "create your own" ---------------- */
   // H.custom also holds builder-only fields (place, plus2, plus1, the attack's
   // die and bonus); customOut() is what goes to the room.
+  // from: the class it started from ("" = from scratch). tplScores: the scores are
+  // still that class's, not rolled. myRolls / rollCount stay when switching, so
+  // switching back and forth can't buy extra rolls (one roll, one roll-again).
   function newCustom() {
-    return { cls: "", race: "", rolls: null, rerolled: false, place: {}, plus2: "", plus1: "", abil: null, hpRoll: 0, hp: 0,
-      ac: 10, speed: 30, saves: [], attacks: [{ name: "", hit: 2, die: "1d6", bonus: 0, dmg: "1d6" }], powers: [] };
+    return { cls: "", race: "", from: "", tplScores: false, rolls: null, myRolls: null, rollCount: 0, rerolled: false, place: {}, plus2: "", plus1: "", abil: null,
+      hpRoll: 0, hpFixed: 0, hp: 0, armor: "none", shield: false, size: "medium", ac: 10, speed: 30, saves: [],
+      attacks: [{ name: "", hit: 2, die: "1d6", bonus: 0, dmg: "1d6" }], powers: [] };
   }
+  // What goes to the room. Only fields with a value: Firebase refuses undefined,
+  // and the rules want hpRoll 1-6 and rolls only when the player rolled.
   function customOut() {
     var c = H.custom || newCustom();
-    return { cls: c.cls.trim(), race: c.race.trim(), abil: c.abil, rolls: c.rolls, rerolled: !!c.rerolled, hp: c.hp, hpRoll: c.hpRoll,
+    var o = { cls: c.cls.trim(), race: c.race.trim(), abil: c.abil, rerolled: !!c.rerolled, hp: c.hp,
       ac: c.ac, speed: c.speed, saves: c.saves.slice(),
       attacks: c.attacks.map(function (a) { return { name: a.name.trim(), hit: a.hit, dmg: a.dmg }; }),
       powers: c.powers.map(function (p) { return { name: p.name.trim(), text: p.text.trim() }; }) };
+    if (c.rolls && !c.tplScores) o.rolls = c.rolls;
+    if (c.hpRoll && !c.from) o.hpRoll = c.hpRoll;
+    if (c.from) o.from = c.from;
+    return o;
+  }
+  // AC from armor (5e: leather 11 + Dex, chain shirt 13 + Dex up to 2, chain mail 16,
+  // a monk-style guard 10 + Dex + Wis), a shield adds 2. Speed from size.
+  var ARMOR = [["none", "No armor", "10 + Dex"], ["leather", "Leather", "11 + Dex"], ["shirt", "Chain shirt", "13 + Dex (up to +2)"],
+    ["mail", "Chain mail", "16, Dex doesn't count"], ["guard", "Dance guard", "10 + Dex + Wis, no armor or shield"]];
+  var SIZES = [["small", "Small", 25, "little folk"], ["medium", "Medium", 30, "most people"], ["fast", "Fast", 35, "uses up one of your powers"]];
+  function armorAc(c) {
+    var dx = c.abil ? R.mod(c.abil.dex) : 0, ws = c.abil ? R.mod(c.abil.wis) : 0, k = c.armor;
+    var ac = k === "leather" ? 11 + dx : k === "shirt" ? 13 + Math.min(dx, 2) : k === "mail" ? 16 : k === "guard" ? 10 + dx + ws : 10 + dx;
+    if (c.shield && k !== "guard") ac += 2;
+    return clamp(ac, L.acMin, L.acMax);
+  }
+  function powersMax() { return H.custom.size === "fast" ? L.powersMax - 1 : L.powersMax; }
+  function plainText(html) { var el = document.createElement("div"); el.innerHTML = html; return el.textContent; }   // our own class text
+  // Fill everything in from one of the six classes (level 1), to change from there.
+  function applyTemplate(id) {
+    var old = H.custom, C0 = CLASSES[id], c = H.custom = newCustom();
+    c.cls = old.cls; c.race = old.race; c.myRolls = old.myRolls; c.rollCount = old.rollCount; c.rerolled = old.rerolled; c.hpRoll = old.hpRoll;
+    if (!C0) {                                   // from scratch: their own rolls, if they made any
+      if (c.myRolls) c.rolls = c.myRolls.slice();
+      H.skills = []; B.sel = null; cScores(); return;
+    }
+    var def = C0.skillPick.def.slice(0, C0.skillPick.n);
+    var s = R.build({ cls: id, race: "human", level: 1, skills: def, raceSkills: [], picks: {} }, 1);
+    // A blank class name, or one that came from another class, follows the pick.
+    var taken = Object.keys(CLASSES).map(function (k) { return CLASSES[k].cls; });
+    c.from = id; if (!c.cls.trim() || taken.indexOf(c.cls.trim()) >= 0) c.cls = C0.cls;
+    c.rolls = R.ABILS.map(function (a) { return C0.base[a]; }); c.tplScores = true;
+    R.ABILS.forEach(function (a, i) { c.place[a] = i; });
+    c.plus2 = C0.prio[0]; c.plus1 = C0.prio[1];
+    c.hpFixed = +String(C0.hitDie).replace(/\D/g, "");   // their own HP roll (if any) is kept for "from scratch"
+    var A = C0.armor, add = A.add || [];
+    c.armor = add.indexOf("wis") >= 0 ? "guard" : A.base >= 16 ? "mail" : A.base === 13 ? "shirt" : A.base === 11 ? "leather" : "none";
+    c.shield = A.base >= 18;
+    c.saves = C0.saves.slice(0, 2);
+    H.skills = def.filter(function (k) { return R.SKILLS[k] && R.TROUPE_SKILLS.indexOf(k) < 0; }).slice(0, L.skillsMax);
+    c.attacks = s.attacks.slice(0, L.attacksMax).map(function (a) {
+      var m = /^(\d+d\d+)(?:\+(\d+))?/.exec(a.dmg) || [], die = DICE.indexOf(m[1]) >= 0 ? m[1] : "1d6", bonus = clamp(+(m[2] || 0), 0, 4);
+      return { name: String(a.name).slice(0, L.powerName), hit: clamp(a.hit, L.hitMin, L.hitMax), die: die, bonus: bonus, dmg: die + (bonus ? "+" + bonus : "") };
+    });
+    c.powers = s.powers.slice(0, L.powersMax).map(function (p) { return { name: String(p.fun).slice(0, L.powerName), text: plainText(p.text).slice(0, L.powerText) }; });
+    B.sel = null; cScores();
   }
   var L = R.LIMITS;
   function d(n) { return 1 + Math.floor(Math.random() * n); }
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
   // Scores from the placed rolls and the +2/+1; HP follows CON.
-  function cScores() {
-    var c = H.custom, out = {}, ok = !!c.rolls;
+  function cScores(changed) {
+    var c = H.custom, out = {}, ok = !!c.rolls, dmSet = c.dmSet || {};
+    // The DM's edits stay until the player changes what they come from.
+    if (changed === "scores") { delete dmSet.abil; delete dmSet.hp; }
+    if (changed === "armor") delete dmSet.ac;
+    if (changed === "size") delete dmSet.speed;
     R.ABILS.forEach(function (a) {
       var i = c.place[a];
       if (typeof i !== "number" || !c.rolls) { ok = false; return; }
       out[a] = c.rolls[i] + (c.plus2 === a ? L.bonuses[0] : 0) + (c.plus1 === a ? L.bonuses[1] : 0);
     });
     c.abil = ok && c.plus2 && c.plus1 && c.plus2 !== c.plus1 ? out : null;
-    c.hp = c.hpRoll && c.abil ? clamp(L.hpBase + c.hpRoll + R.mod(c.abil.con), 1, L.hpMax) : 0;
+    // HP: a class's level 1 HP (its hit die, full), or 5 + their roll; plus the Con bonus.
+    var base = c.from ? c.hpFixed : c.hpRoll ? L.hpBase + c.hpRoll : 0;
+    c.hp = base && c.abil ? clamp(base + R.mod(c.abil.con), 1, L.hpMax) : 0;
+    c.ac = armorAc(c);
+    c.speed = SIZES.filter(function (z) { return z[0] === c.size; }).map(function (z) { return z[2]; })[0] || 30;
+    ["abil", "hp", "ac", "speed"].forEach(function (k) { if (dmSet[k] != null) c[k] = dmSet[k]; });
   }
   function placedAt(i) { var c = H.custom; return R.ABILS.filter(function (a) { return c.place[a] === i; })[0]; }
   function whoHTML() {
@@ -100,11 +161,19 @@
     return "<h1>Name your kind of hero</h1><p>Make it up! A class is what your hero is great at. A race is what kind of person they are.</p>" +
       '<label class="blabel" for="cCls">Class</label><input id="cCls" class="bfield" maxlength="' + L.nameMax + '" placeholder="Sky Pirate" data-cf="cls" value="' + E(c.cls) + '">' +
       '<label class="blabel" for="cRace">Race</label><input id="cRace" class="bfield" maxlength="' + L.nameMax + '" placeholder="Cloud Fox" data-cf="race" value="' + E(c.race) + '">' +
+      '<h2>Start from</h2><p class="tnote">Start from nothing, or from one of the classes and change what you like.</p><div class="bchips">' +
+      [["", "From scratch"]].concat(Object.keys(CLASSES).map(function (id) { return [id, CLASSES[id].cls]; })).map(function (x) {
+        return '<button class="bchip' + (c.from === x[0] ? " on" : "") + '" data-a="cfrom" data-v="' + x[0] + '">' + E(x[1]) + "</button>";
+      }).join("") + "</div>" +
+      '<p class="bhint">' + E(hint) + "</p>" +
       '<p class="tnote">The DM checks your hero before it plays.</p>';
   }
   function rollHTML() {
     var c = H.custom;
-    var out = "<h1>Roll your scores</h1><p>Each ability score is " + L.rollBase + " plus a d" + L.rollDie + ". Roll six numbers, then put each one on an ability.</p>";
+    var out = "<h1>" + (c.tplScores ? "Your scores" : "Roll your scores") + "</h1>" + (c.tplScores
+      ? "<p>These are the " + E(CLASSES[c.from].cls) + "'s numbers. Move them around, or roll your own instead (each is " + L.rollBase + " plus a d" + L.rollDie + ").</p>" +
+        '<button class="btn small" data-a="croll">' + (c.myRolls ? "Use the numbers I rolled" : "Roll my own instead") + "</button>"
+      : "<p>Each ability score is " + L.rollBase + " plus a d" + L.rollDie + ". Roll six numbers, then put each one on an ability.</p>");
     if (!c.rolls) return out + '<button class="btn primary big" data-a="croll">Roll six numbers</button>';
     return out + "<h2>Your numbers <small>tap one, then tap an ability</small></h2><div class=\"bchips\">" + c.rolls.map(function (v, i) {
       var at = placedAt(i);
@@ -122,7 +191,7 @@
         return '<button class="bchip' + (c.plus1 === a ? " on" : "") + '" data-a="cplus" data-k="plus1" data-v="' + a + '">' + ABIL_SHORT[a] + "</button>";
       }).join("") + "</div>" +
       (c.abil ? '<p class="tnote">Your scores: ' + R.ABILS.map(function (a) { return ABIL_SHORT[a] + " " + c.abil[a]; }).join(", ") + "</p>" : "") +
-      (c.rerolled ? '<p class="tnote">You rolled again once already.</p>' : '<button class="btn small" data-a="creroll">Roll all six again (only once)</button>') +
+      (c.tplScores ? "" : c.rerolled ? '<p class="tnote">You rolled again once already.</p>' : '<button class="btn small" data-a="creroll">Roll all six again (only once)</button>') +
       '<p class="bhint">' + E(hint) + "</p>";
   }
   function stepper(a, k, label, val, i) {
@@ -132,10 +201,14 @@
   function cstatsHTML() {
     var c = H.custom, M = c.abil ? R.mod(c.abil.con) : 0, dx = c.abil ? R.mod(c.abil.dex) : 0;
     return "<h1>HP, armor and skills</h1>" +
-      "<h2>Hit points</h2>" + (c.hpRoll ? "<p>HP <b>" + c.hp + "</b> = " + L.hpBase + " + you rolled " + c.hpRoll + " + Con bonus " + R.sign(M) + " (most is " + L.hpMax + "). You roll this once.</p>"
+      "<h2>Hit points</h2>" + (c.from ? "<p>HP <b>" + c.hp + "</b> = the " + E(CLASSES[c.from].cls) + "'s " + c.hpFixed + " + Con bonus " + R.sign(M) + " (most is " + L.hpMax + ").</p>" : c.hpRoll ? "<p>HP <b>" + c.hp + "</b> = " + L.hpBase + " + you rolled " + c.hpRoll + " + Con bonus " + R.sign(M) + " (most is " + L.hpMax + "). You roll this once.</p>"
         : "<p>HP is " + L.hpBase + " + a d" + L.hpDie + " + your Con bonus (" + R.sign(M) + "). You roll it once.</p><button class=\"btn primary\" data-a=\"chp\">Roll for HP</button>") +
-      '<h2>Armor Class (AC) ' + stepper("", "ac", "AC", c.ac) + "</h2><p class=\"tnote\">How hard you are to hit. No armor: 10 + Dex bonus (" + (10 + dx) + "). Leather: 11 + Dex. Chain shirt: 13 + Dex (up to +2). A shield adds 2. Most is " + L.acMax + ".</p>" +
-      '<h2>Speed ' + stepper("", "speed", "Speed", c.speed + " ft") + "</h2><p class=\"tnote\">Most people: 30 feet. Small or slow: 25.</p>" +
+      "<h2>Armor: AC <b>" + c.ac + "</b></h2><p class=\"tnote\">How hard you are to hit. Your Dex bonus is " + R.sign(dx) + ". Most is " + L.acMax + ".</p><div class=\"bchips\">" + ARMOR.map(function (x) {
+        return '<button class="bchip' + (c.armor === x[0] ? " on" : "") + '" data-a="carmor" data-v="' + x[0] + '">' + E(x[1]) + " <small>" + E(x[2]) + "</small></button>";
+      }).join("") + '<button class="bchip' + (c.shield && c.armor !== "guard" ? " on" : "") + '" data-a="cshield"' + (c.armor === "guard" ? " disabled" : "") + ">Shield <small>+2</small></button></div>" +
+      "<h2>Size: speed <b>" + c.speed + " ft</b></h2><div class=\"bchips\">" + SIZES.map(function (z) {
+        return '<button class="bchip' + (c.size === z[0] ? " on" : "") + '" data-a="csize" data-v="' + z[0] + '">' + E(z[1]) + " <small>" + z[2] + " ft, " + E(z[3]) + "</small></button>";
+      }).join("") + "</div>" +
       "<h2>Saving throws: pick 2 " + counter(c.saves.length, 2) + "</h2><p class=\"tnote\">What you're best at resisting (a trap, a spell, a scare).</p><div class=\"bchips\">" + R.ABILS.map(function (a) {
         return '<button class="bchip' + (c.saves.indexOf(a) >= 0 ? " on" : "") + '" data-a="csave" data-v="' + a + '">' + ABIL_SHORT[a] + "</button>";
       }).join("") + "</div>" +
@@ -145,7 +218,7 @@
   }
   var DICE = ["1d4", "1d6", "1d8", "1d10", "1d12", "2d4", "2d6"];
   function attacksHTML() {
-    var c = H.custom, sm = c.abil ? R.mod(c.abil.str) : 0, dm = c.abil ? R.mod(c.abil.dex) : 0, why = R.checkCustom(customOut(), H.skills);
+    var c = H.custom, sm = c.abil ? R.mod(c.abil.str) : 0, dm = c.abil ? R.mod(c.abil.dex) : 0, why = R.checkCustom(customOut(), H.skills) || (c.powers.length > powersMax() ? "Fast uses up one power: remove one, or pick another size." : "");
     return "<h1>Attacks and powers</h1>" +
       "<h2>Attacks</h2><p class=\"tnote\">To hit is usually your Str bonus (" + R.sign(sm) + ") or Dex bonus (" + R.sign(dm) + ") + 2 for training. Most is " + R.sign(L.hitMax) + ".</p>" +
       c.attacks.map(function (a, i) {
@@ -156,13 +229,13 @@
           (c.attacks.length > 1 ? '<button class="btn small" data-a="catkrm" data-i="' + i + '">Remove</button>' : "") + "</div></div>";
       }).join("") +
       (c.attacks.length < L.attacksMax ? '<button class="btn small" data-a="catkadd">Add an attack</button>' : "") +
-      "<h2>Powers <small>up to " + L.powersMax + "</small></h2><p class=\"tnote\">What makes your hero special. Keep each one small and fun: the DM checks them.</p>" +
+      "<h2>Powers <small>up to " + powersMax() + (powersMax() < L.powersMax ? " (Fast uses one)" : "") + "</small></h2><p class=\"tnote\">What makes your hero special. Keep each one small and fun: the DM checks them.</p>" +
       c.powers.map(function (p, i) {
         return '<div class="catk"><input class="bfield" maxlength="' + L.powerName + '" placeholder="Power name" aria-label="Power name" data-cf="pow" data-i="' + i + '" data-k="name" value="' + E(p.name) + '">' +
           '<textarea class="bfield" maxlength="' + L.powerText + '" rows="2" placeholder="What it does" aria-label="What the power does" data-cf="pow" data-i="' + i + '" data-k="text">' + E(p.text) + "</textarea>" +
           '<button class="btn small" data-a="cpowrm" data-i="' + i + '">Remove</button></div>';
       }).join("") +
-      (c.powers.length < L.powersMax ? '<button class="btn small" data-a="cpowadd">Add a power</button>' : "") +
+      (c.powers.length < powersMax() ? '<button class="btn small" data-a="cpowadd">Add a power</button>' : "") +
       '<p class="bhint" id="cWhy">' + E(why) + "</p>";
   }
 
@@ -215,7 +288,7 @@
     if (id === "who") return !!(H.custom.cls.trim() && H.custom.race.trim());
     if (id === "roll") return !!H.custom.abil;
     if (id === "stats") return !!H.custom.hp && H.custom.saves.length === 2 && H.skills.length <= L.skillsMax;
-    if (id === "attacks") return !R.checkCustom(customOut(), H.skills);
+    if (id === "attacks") return !R.checkCustom(customOut(), H.skills) && H.custom.powers.length <= powersMax();
     if (id === "look") return true;
     if (id === "name") return !!H.name.trim();
     return false;
@@ -240,12 +313,12 @@
 
   function classHTML() {
     return "<h1>Pick a class</h1><p>Your class is what your hero is great at. Tap one to see it on the right.</p>" +
-      '<div class="bopts">' + Object.keys(CLASSES).map(function (id) {
+      '<div class="bopts">' + '<button class="bopt bcustom' + (H.cls === "custom" ? " on" : "") + '" data-a="cls" data-v="custom"><span class="bnick">' + E(CUSTOM_C.nick) + "</span><b>" + E(CUSTOM_C.cls) + "</b>" +
+        "<span>" + E(CUSTOM_C.pitch) + "</span><small>" + E(CUSTOM_C.difficulty) + "</small></button>" + Object.keys(CLASSES).map(function (id) {
         var c = CLASSES[id];
         return '<button class="bopt' + (H.cls === id ? " on" : "") + '" data-a="cls" data-v="' + id + '"><span class="bnick">' + E(c.nick) + "</span><b>" + E(c.cls) + "</b>" +
           "<span>" + E(c.pitch) + "</span><small>" + E(c.difficulty) + "</small></button>";
-      }).join("") + '<button class="bopt bcustom' + (H.cls === "custom" ? " on" : "") + '" data-a="cls" data-v="custom"><span class="bnick">' + E(CUSTOM_C.nick) + "</span><b>" + E(CUSTOM_C.cls) + "</b>" +
-        "<span>" + E(CUSTOM_C.pitch) + "</span><small>" + E(CUSTOM_C.difficulty) + "</small></button></div>";
+      }).join("") + "</div>";
   }
 
   function bonusText(r) {
@@ -381,37 +454,48 @@
         }
         break;
       case "croll": case "creroll":
+        var cr = H.custom;
         if (t.getAttribute("data-a") === "creroll") {
-          if (H.custom.rerolled) return;
+          if (cr.rollCount >= 2 || cr.tplScores) return;
           if (!t.getAttribute("data-armed")) { t.setAttribute("data-armed", "1"); t.classList.add("armed"); t.textContent = "Tap again: roll all six again (you can't go back)"; return; }
-          H.custom.rerolled = true;
-        } else if (H.custom.rolls) return;
-        H.custom.rolls = [0, 0, 0, 0, 0, 0].map(function () { return L.rollBase + d(L.rollDie); });
-        H.custom.place = {}; B.sel = null; cScores(); hint = "";
+        } else if (cr.rolls && !cr.tplScores) return;
+        cr.tplScores = false; cr.place = {}; B.sel = null; hint = "";
+        if (t.getAttribute("data-a") === "croll" && cr.myRolls) cr.rolls = cr.myRolls.slice();   // rolled before: those numbers again
+        else {
+          cr.rolls = [0, 0, 0, 0, 0, 0].map(function () { return L.rollBase + d(L.rollDie); });
+          cr.myRolls = cr.rolls.slice(); cr.rollCount++; cr.rerolled = cr.rollCount >= 2;
+        }
+        cScores("scores");
         break;
+      case "cfrom":
+        if ((H.custom.from || "") === (v || "")) break;
+        applyTemplate(v);
+        hint = v ? "Filled in from the " + CLASSES[v].cls + ". Change anything you like." : "";
+        break;
+      case "carmor": H.custom.armor = v; cScores("armor"); break;
+      case "cshield": H.custom.shield = !H.custom.shield; cScores("armor"); break;
+      case "csize": H.custom.size = v; cScores("size"); break;
       case "cpick": B.sel = +v; hint = ""; break;
       case "cplace":
         if (typeof B.sel !== "number") { hint = "Tap one of your numbers first."; break; }
         var c0 = H.custom, prevAt = placedAt(B.sel), mine = c0.place[v];
         if (prevAt) { if (typeof mine === "number") c0.place[prevAt] = mine; else delete c0.place[prevAt]; }
-        c0.place[v] = B.sel; B.sel = null; hint = ""; cScores();
+        c0.place[v] = B.sel; B.sel = null; hint = ""; cScores("scores");
         break;
       case "cplus":
         var k0 = t.getAttribute("data-k"), other = k0 === "plus2" ? "plus1" : "plus2";
-        H.custom[k0] = v; if (H.custom[other] === v) H.custom[other] = ""; cScores();
+        H.custom[k0] = v; if (H.custom[other] === v) H.custom[other] = ""; cScores("scores");
         break;
-      case "chp": if (!H.custom.hpRoll && H.custom.abil) { H.custom.hpRoll = d(L.hpDie); cScores(); } else if (!H.custom.abil) hint = "Roll your scores first."; break;
+      case "chp": if (!H.custom.hpRoll && H.custom.abil) { H.custom.hpRoll = d(L.hpDie); cScores("scores"); } else if (!H.custom.abil) hint = "Roll your scores first."; break;
       case "cstep":
         var ck = t.getAttribute("data-k"), dd = +t.getAttribute("data-d"), ci = +t.getAttribute("data-i"), c1 = H.custom;
-        if (ck === "ac") c1.ac = clamp(c1.ac + dd, L.acMin, L.acMax);
-        if (ck === "speed") c1.speed = clamp(c1.speed + 5 * dd, L.speedMin, L.speedMax);
         if (ck === "hit") c1.attacks[ci].hit = clamp(c1.attacks[ci].hit + dd, L.hitMin, L.hitMax);
         if (ck === "dbonus") { var at0 = c1.attacks[ci]; at0.bonus = clamp(at0.bonus + dd, 0, 4); at0.dmg = at0.die + (at0.bonus ? "+" + at0.bonus : ""); }
         break;
       case "csave": toggle(H.custom.saves, v, 2); break;
       case "catkadd": if (H.custom.attacks.length < L.attacksMax) H.custom.attacks.push({ name: "", hit: 2, die: "1d6", bonus: 0, dmg: "1d6" }); break;
       case "catkrm": if (H.custom.attacks.length > 1) H.custom.attacks.splice(+t.getAttribute("data-i"), 1); break;
-      case "cpowadd": if (H.custom.powers.length < L.powersMax) H.custom.powers.push({ name: "", text: "" }); break;
+      case "cpowadd": if (H.custom.powers.length < powersMax()) H.custom.powers.push({ name: "", text: "" }); break;
       case "cpowrm": H.custom.powers.splice(+t.getAttribute("data-i"), 1); break;
       case "race": H.race = v; fixSkills(true); break;
       case "skill":
@@ -476,6 +560,8 @@
     if (!v || v.cls !== "custom" || H.cls !== "custom" || !v.custom || R.checkCustom(v.custom, v.skills)) return;
     var c = H.custom, x = v.custom;
     ["cls", "race", "abil", "hp", "ac", "speed"].forEach(function (k) { c[k] = x[k]; });
+    // Keep the DM's numbers until the player changes that part again (see cScores).
+    c.dmSet = { abil: x.abil, hp: x.hp, ac: x.ac, speed: x.speed };
     c.saves = x.saves.slice(); H.skills = (v.skills || []).slice();
     c.attacks = x.attacks.map(function (a) { var m = /^(\d+d\d+)(?:\+(\d))?$/.exec(a.dmg) || [];
       return { name: a.name, hit: a.hit, die: m[1] || a.dmg, bonus: +(m[2] || 0), dmg: a.dmg }; });
@@ -487,6 +573,11 @@
     room = r;
     load();
     if (H.cls === "custom" && !H.custom) H.custom = newCustom();
+    if (H.custom) {   // a hero saved before a field existed
+      var nc = newCustom(), k;
+      for (k in nc) if (!(k in H.custom)) H.custom[k] = nc[k];
+      if (H.custom.rolls && !H.custom.from && !H.custom.rollCount) { H.custom.rollCount = H.custom.rerolled ? 2 : 1; H.custom.myRolls = H.custom.rolls.slice(); }
+    }
     if (B.step === "done" && !(H.cls && H.race && H.name && sheet())) B.step = "class";   // a broken save: start again
     fixSkills(false);
     render();

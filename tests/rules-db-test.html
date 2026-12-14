@@ -189,6 +189,8 @@
       function () { return t("a", "set", R + "heroes/" + U.a, cx("powers", [1, 2, 3, 4, 5].map(function () { return { name: "p", text: "t" }; })), false, "5 powers"); },
       function () { return t("a", "set", R + "heroes/" + U.a, cx("powers", [{ name: "p", text: many("x", 201) }]), false, "power text too long"); },
       function () { return t("a", "set", R + "heroes/" + U.a, cx("admin", true), false, "extra field in the custom part"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, cx("from", "rogue"), true, "custom hero started from a class"); },
+      function () { return t("a", "set", R + "heroes/" + U.a, cx("from", "wizard"), false, "started from a made-up class"); },
       function () { return t("a", "set", R + "heroes/" + U.a, with_(custom(), "skills", ["Stealth", "Arcana", "History", "Insight", "Nature"]), false, "5 skills"); },
       function () { return t("a", "set", R + "heroes/" + U.a, with_(custom(), "at", now() - 5 * 60000), false, "custom hero with an old time (dodging approval)"); },
       function () { return t("a", "read", R + "approved", null, true, "see who's approved"); },

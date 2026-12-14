@@ -177,6 +177,9 @@
                   }
                 }
               },
+              "from": {
+                ".validate": "newData.isString() && newData.val().matches(/^(bard|monk|fighter|ranger|rogue|cleric)$/)"
+              },
               "$other": {
                 ".validate": false
               }

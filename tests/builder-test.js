@@ -141,10 +141,16 @@ window.builderTest = function () {
     var want = Math.min(L.hpMax, L.hpBase + c.hpRoll + OP.Rules.mod(c.abil.con));
     if (c.hp !== want) errs.push("custom: hp " + c.hp + ", want " + want);
     if (q('[data-a="chp"]')) errs.push("custom: HP roll still offered after rolling once");
-    for (var k = 0; k < 15; k++) click('[data-a="cstep"][data-k="ac"][data-d="1"]');
-    if (window.BUILDER.state().H.custom.ac !== L.acMax) errs.push("custom: AC went past " + L.acMax);
-    for (k = 0; k < 6; k++) click('[data-a="cstep"][data-k="speed"][data-d="1"]');
-    if (window.BUILDER.state().H.custom.speed !== L.speedMax) errs.push("custom: speed went past " + L.speedMax);
+    var k, cc = function () { return window.BUILDER.state().H.custom; }, dx = OP.Rules.mod(cc().abil.dex), ws = OP.Rules.mod(cc().abil.wis);
+    if (cc().ac !== Math.max(10, 10 + dx)) errs.push("custom: no-armor AC " + cc().ac);
+    click('[data-a="carmor"][data-v="leather"]'); if (cc().ac !== 11 + dx) errs.push("custom: leather AC " + cc().ac);
+    click('[data-a="carmor"][data-v="shirt"]'); if (cc().ac !== 13 + Math.min(dx, 2)) errs.push("custom: chain shirt AC " + cc().ac);
+    click('[data-a="carmor"][data-v="guard"]'); if (cc().ac !== Math.max(L.acMin, Math.min(L.acMax, 10 + dx + ws))) errs.push("custom: guard AC " + cc().ac);
+    if (!q('[data-a="cshield"]').disabled) errs.push("custom: shield allowed with the guard");
+    click('[data-a="carmor"][data-v="mail"]'); click('[data-a="cshield"]');
+    if (cc().ac !== L.acMax) errs.push("custom: chain mail + shield AC " + cc().ac);
+    click('[data-a="csize"][data-v="small"]'); if (cc().speed !== 25) errs.push("custom: small speed " + cc().speed);
+    click('[data-a="csize"][data-v="fast"]'); if (cc().speed !== 35) errs.push("custom: fast speed " + cc().speed);
     click('[data-a="csave"][data-v="dex"]'); click('[data-a="csave"][data-v="cha"]'); click('[data-a="csave"][data-v="wis"]');
     if (window.BUILDER.state().H.custom.saves.length !== 2) errs.push("custom: more than 2 saves");
     ["Stealth", "Arcana", "History", "Insight", "Nature"].forEach(function (sk) { click('[data-a="skill"][data-g="custom"][data-v="' + sk + '"]'); });
@@ -162,9 +168,9 @@ window.builderTest = function () {
     for (k = 1; k < L.attacksMax; k++) click('[data-a="catkadd"]');
     if (window.BUILDER.state().H.custom.attacks.length !== L.attacksMax || q('[data-a="catkadd"]')) errs.push("custom: attack cap wrong");
     click('[data-a="catkrm"][data-i="2"]'); click('[data-a="catkrm"][data-i="1"]');
-    for (k = 0; k < L.powersMax; k++) click('[data-a="cpowadd"]');
-    if (window.BUILDER.state().H.custom.powers.length !== L.powersMax || q('[data-a="cpowadd"]')) errs.push("custom: power cap wrong");
-    for (k = 0; k < 3; k++) click('[data-a="cpowrm"][data-i="0"]');
+    for (k = 0; k < L.powersMax - 1; k++) click('[data-a="cpowadd"]');
+    if (cc().powers.length !== L.powersMax - 1 || q('[data-a="cpowadd"]')) errs.push("custom: Fast didn't use up a power: " + cc().powers.length);
+    for (k = 0; k < L.powersMax - 2; k++) click('[data-a="cpowrm"][data-i="0"]');
     type('[data-cf="pow"][data-k="name"]', "<b>Gust</b>");
     if (nextOn()) errs.push("custom: next on with a power with no text");
     type('[data-cf="pow"][data-k="text"]', 'Jump far. <img src=x onerror="window.__qkx=1">');
@@ -182,6 +188,48 @@ window.builderTest = function () {
     if (document.getElementById("tapp").textContent.indexOf("<b>Gust</b>") < 0) errs.push("custom: power name not shown as plain text");
     built++;
   } catch (e) { errs.push("custom: " + e.message); }
+
+  // ---- "Create your own", started from each class ----
+  try {
+    toStart();
+    click('[data-a="cls"][data-v="bard"]');
+    window.BUILDER.state().H.custom = null;
+    if (q('.bopts .bopt').getAttribute("data-v") !== "custom") errs.push("Create your own isn't the first card");
+    click('[data-a="cls"][data-v="custom"]'); click('[data-a="next"]');
+    type("#cRace", "Cloud Fox");
+    var cc2 = function () { return window.BUILDER.state().H.custom; };
+    Object.keys(CLASSES).forEach(function (id) {
+      click('[data-a="cfrom"][data-v="' + id + '"]');
+      var c = cc2(), C0 = CLASSES[id];
+      if (c.from !== id || !c.tplScores || !c.abil) errs.push("from " + id + ": not filled in");
+      if (c.cls !== C0.cls) errs.push("from " + id + ": class name stayed " + c.cls);
+      if (c.hp !== Math.min(L.hpMax, +C0.hitDie.slice(1) + OP.Rules.mod(c.abil.con))) errs.push("from " + id + ": HP " + c.hp);
+      if (c.powers.length > L.powersMax || c.attacks.length > L.attacksMax) errs.push("from " + id + ": too many attacks or powers");
+      click('[data-a="next"]'); click('[data-a="next"]'); click('[data-a="next"]');
+      if (step() !== "attacks") errs.push("from " + id + ": stopped at " + step());
+      else if (!nextOn()) errs.push("from " + id + ": not valid as filled in: " + (q("#cWhy") || {}).textContent);
+      bad("from " + id);
+      while (step() !== "who") click('[data-a="back"]');
+    });
+    // rolls can't be bought by switching: roll once, go to scratch and back, same numbers
+    click('[data-a="next"]'); click('[data-a="croll"]');
+    var mine = String(cc2().rolls);
+    if (cc2().tplScores || cc2().rollCount !== 1) errs.push("from a class: Roll my own didn't roll");
+    click('[data-a="back"]'); click('[data-a="cfrom"][data-v=""]');
+    if (String(cc2().rolls) !== mine) errs.push("from scratch: lost the numbers rolled");
+    click('[data-a="cfrom"][data-v="monk"]'); click('[data-a="next"]'); click('[data-a="croll"]');
+    if (String(cc2().rolls) !== mine || cc2().rollCount !== 1) errs.push("switching gave a new roll");
+    click('[data-a="back"]'); click('[data-a="cfrom"][data-v="monk"]');
+    click('[data-a="cfrom"][data-v="cleric"]');
+    for (var n = 0; n < 4; n++) click('[data-a="next"]');
+    if (step() !== "look") errs.push("from cleric: didn't reach Look, at " + step());
+    click('[data-a="next"]'); type("#bName", "Test From Cleric"); click('[data-a="next"]');
+    if (step() !== "done" || !window.BUILDER.sheet()) errs.push("from cleric: didn't finish");
+    var pub = window.BUILDER.state().H.custom;
+    if (pub.from !== "cleric") errs.push("from cleric: from not kept");
+    bad("from cleric done");
+    built++;
+  } catch (e) { errs.push("from a class: " + e.message); }
 
   return { built: built, errCount: errs.length, errors: errs.slice(0, 40) };
 };

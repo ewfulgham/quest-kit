@@ -771,7 +771,8 @@
     reviewing = u; openSheet = null; roomBox = false;
     showModal('<div class="dmrev" id="revForm"><h2>Review: ' + E(heroName(u)) + '</h2><p class="muted">Made from scratch. Change anything, then approve it or send it back with a note. ' +
       "The limits are built in: scores " + L.abilMin + "-" + L.abilMax + ", HP up to " + L.hpMax + ", AC up to " + L.acMax + ", to hit up to +" + L.hitMax + ".</p>" +
-      '<p class="muted small">Rolled: ' + (Array.isArray(c.rolls) ? c.rolls.map(v).join(", ") : "?") + (c.rerolled ? " (rolled again once)" : " (first roll)") +
+      '<p class="muted small">' + (typeof c.from === "string" && CLASSES[c.from] ? "Started from the " + E(CLASSES[c.from].cls) + ". " : "") +
+      (Array.isArray(c.rolls) ? "Rolled: " + c.rolls.map(v).join(", ") + (c.rerolled ? " (rolled again once)" : " (first roll)") : "Scores: the class's, not rolled") +
       (c.hpRoll ? ". HP die: " + v(c.hpRoll) : "") + ".</p>" +
       '<div class="dmrev-row"><label>Hero name<input id="rvName" maxlength="30" value="' + v(h.name) + '"></label>' +
       '<label>Class<input id="rvCls" maxlength="' + L.nameMax + '" value="' + v(c.cls) + '"></label><label>Race<input id="rvRace" maxlength="' + L.nameMax + '" value="' + v(c.race) + '"></label></div>' +
@@ -808,6 +809,7 @@
     if (Array.isArray(c.rolls)) custom.rolls = c.rolls;
     custom.rerolled = !!c.rerolled;
     if (typeof c.hpRoll === "number") custom.hpRoll = c.hpRoll;
+    if (typeof c.from === "string" && CLASSES[c.from]) custom.from = c.from;
     return { name: val("rvName").trim(), skills: checked("rvSkill"), custom: custom };
   }
   function reviewCheck() {
