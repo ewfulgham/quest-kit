@@ -269,7 +269,55 @@
     if (!n) return;
     room.update("combat", { cur: n.id, round: (c.round || 1) + (n.wrapped ? 1 : 0) });
   }
+  /* Fight history: a summary of each fight, saved on this computer when the
+     fight ends (the last 30). While a fight is on, dm.fightLog notes who got
+     knocked out and which monsters were taken out, since the room forgets. */
+  function fightLog(c) {
+    if (!dm.fightLog || dm.fightLog.started !== c.started) dm.fightLog = { started: c.started, ko: [], gone: [] };
+    return dm.fightLog;
+  }
+  function fightNote(kind, name) {
+    var c = fight(); if (!c) return;
+    var l = fightLog(c);
+    if (l[kind].indexOf(name) < 0) l[kind].push(name);
+    saveDm();
+  }
+  function sceneTitle() {
+    var sc = story && dm.sceneId ? scenes().filter(function (x) { return x.id === dm.sceneId; })[0] : null;
+    return sc && str(sc.title) ? sc.title : "";
+  }
+  function saveFight() {
+    var c = fight(); if (!c) return;
+    var M = mons(), log = fightLog(c);
+    var who = OP.Fight.order(c).map(function (e) {
+      if (e.hero) { var h = hpOf(e.hero); return { n: e.name, hero: true, init: e.init, hp: h.hp, max: h.max, down: h.hp === 0 || log.ko.indexOf(e.name) >= 0 }; }
+      var m = M[e.id] || {};
+      return { n: e.name, init: e.init, hp: +m.hp || 0, max: +m.max || 0, down: !!e.out || +m.hp === 0 };
+    });
+    var rec = { at: room.now(), started: +c.started || room.now(), rounds: c.round || 1, code: room.code, scene: sceneTitle(), who: who, gone: log.gone.slice() };
+    dm.fights = [rec].concat(Array.isArray(dm.fights) ? dm.fights : []).slice(0, 30);
+    dm.fightLog = null; openFight = 0; saveDm();
+  }
+  var openFight = -1;
+  function pastFightsHTML() {
+    var l = Array.isArray(dm.fights) ? dm.fights : [];
+    if (!l.length) return "";
+    var when = function (t) { var d = new Date(t); return d.toLocaleDateString([], { month: "short", day: "numeric" }) + ", " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); };
+    return '<section class="qsec dmpast"><div class="qsec-h"><h3>Past fights</h3><button class="btn small" data-a="fightsclear">Clear all</button></div><ul>' + l.map(function (f, i) {
+      var mins = Math.max(1, Math.round(((+f.at || 0) - (+f.started || 0)) / 60000)), heroes = (f.who || []).filter(function (x) { return x.hero; }), foes = (f.who || []).filter(function (x) { return !x.hero; });
+      var head = '<button class="dmpast-h" data-a="fightopen" data-i="' + i + '" aria-expanded="' + (openFight === i) + '"><b>' + E(when(f.at)) + "</b><span>" + (f.rounds || 1) + " round" + (f.rounds === 1 ? "" : "s") + " · " + mins + " min" +
+        " · " + foes.filter(function (x) { return x.down; }).length + " of " + foes.length + " monsters defeated" + (f.scene ? " · " + E(f.scene) : "") + "</span></button>";
+      if (openFight !== i) return "<li>" + head + "</li>";
+      return "<li>" + head + '<table class="dmorder"><thead><tr><th>Init</th><th>Who</th><th>HP at the end</th></tr></thead><tbody>' + (f.who || []).map(function (x) {
+        return '<tr class="' + (x.down ? "out" : "") + '"><td>' + (typeof x.init === "number" ? x.init : "?") + '</td><td class="dmwho"><b>' + E(String(x.n)) + "</b><small>" + (x.hero ? "Hero" : "Monster") +
+          (x.down ? (x.hero ? " · knocked out (woke at 1 HP)" : " · defeated") : "") + "</small></td><td>" + x.hp + " / " + x.max + "</td></tr>";
+      }).join("") + "</tbody></table>" +
+        (f.gone && f.gone.length ? '<p class="muted small">Taken out of the fight: ' + E(f.gone.join(", ")) + "</p>" : "") +
+        '<p class="muted small">Room ' + E(String(f.code || "")) + ". " + heroes.length + " hero" + (heroes.length === 1 ? "" : "es") + ".</p></li>";
+    }).join("") + "</ul></section>";
+  }
   function endFight() {
+    saveFight();
     // The house rule: nobody dies. Knocked-out heroes wake up at 1 HP.
     OP.Fight.order(fight()).forEach(function (e) { if (e.hero && D.heroes[e.hero] && hpOf(e.hero).hp === 0) room.set("hp/" + e.hero, { hp: 1 }); });
     room.remove("combat"); room.remove("dm/fight");
@@ -297,7 +345,7 @@
     var c = fight();
     if (!c) return '<div class="qtable"><div class="tcard center dmstart"><h2>Combat</h2>' +
       "<p>Start a fight when the action begins. The whole party joins in, and you add the monsters.</p>" +
-      (heroIds().length ? '<button class="btn primary big" data-a="fightstart">Start a fight</button>' : '<p class="muted">No heroes in the room yet.</p>') + "</div></div>";
+      (heroIds().length ? '<button class="btn primary big" data-a="fightstart">Start a fight</button>' : '<p class="muted">No heroes in the room yet.</p>') + "</div>" + pastFightsHTML() + "</div>";
     var list = OP.Fight.order(c), M = mons(), now = list.filter(function (e) { return e.id === c.cur; })[0];
     var waiting = list.filter(function (e) { return e.hero && e.init === null; }).map(function (e) { return e.name; });
     var nx = OP.Fight.next(list, c.cur, canAct);
@@ -607,7 +655,9 @@
     } else if (p === "dm") {
       if (fight() && allDown(v) && !allDown(old)) coach("alldown", TIPS.alldown());
     } else if (p === "hp") {
-      heroIds().forEach(function (u) { if (hpIn(old, u) > 0 && hpIn(v, u) === 0) coach("ko", TIPS.ko(heroName(u))); });
+      heroIds().forEach(function (u) {
+        if (hpIn(old, u) > 0 && hpIn(v, u) === 0) { coach("ko", TIPS.ko(heroName(u))); if (fight()) fightNote("ko", heroName(u)); }
+      });
     } else if (p === "combat") {
       var was = !!(old && old.on), is = !!(v && v.on);
       if (!was && is) coach("fight", TIPS.fight());
@@ -967,6 +1017,10 @@
         heroIds().forEach(function (x) { room.remove("sheets/" + x); room.remove("hp/" + x); });
         break;
       case "fightstart": startFight(); break;
+      case "fightopen": var fi = +t.getAttribute("data-i"); openFight = openFight === fi ? -1 : fi; render(); break;
+      case "fightsclear":
+        if (armed !== t) { armed = t; t.textContent = "Tap again: clear all past fights"; t.classList.add("danger"); return; }
+        armed = null; dm.fights = []; openFight = -1; saveDm(); render(); break;
       case "nextturn": nextTurn(); break;
       case "fightend":
         if (armed !== t) { armed = t; t.textContent = "Tap again: end it (knocked-out heroes wake at 1 HP)"; return; }
@@ -975,6 +1029,8 @@
       case "monrm":
         var rid = t.getAttribute("data-id");
         if (fight().cur === rid) nextTurn();
+        var gone = OP.Fight.order(fight()).filter(function (x) { return x.id === rid; })[0];
+        if (gone) fightNote("gone", gone.name);
         room.remove("combat/order/" + rid); room.remove("dm/fight/" + rid); break;
       case "fhp":
         var id = t.getAttribute("data-id"), d = dm.step * +t.getAttribute("data-d");

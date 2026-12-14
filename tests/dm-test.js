@@ -158,6 +158,25 @@ window.dmTest = function () {
     if (S().D.dm && S().D.dm.fight) errs.push("monsters left in dm/fight");
     if (hpNow(u0) !== 1) errs.push("knocked-out hero woke at " + hpNow(u0) + " HP, not 1");
     if (!card("fightend")) errs.push("no fight-over tip");
+    // fight history: saved on end, listed on the Combat tab, opens to the details
+    var f = (S().dm.fights || [])[0];
+    if (!f || Date.now() - f.at > 10000) errs.push("fight wasn't saved to the history");
+    else {
+      var rat = f.who.filter(function (x) { return x.n === "Test Rat 1"; })[0], me = f.who.filter(function (x) { return x.hero && x.n === S().D.heroes[u0].name && x.down; })[0];
+      if (!rat || !rat.down) errs.push("history: defeated rat not marked");
+      if (!me) errs.push("history: knocked-out hero not marked");
+      if (!(f.rounds >= 2)) errs.push("history: rounds " + f.rounds);
+      tab("combat");
+      if (!q('.dmpast [data-a="fightopen"][data-i="0"]')) errs.push("no Past fights list");
+      else {
+        if (q('.dmpast [data-a="fightopen"][data-i="0"]').getAttribute("aria-expanded") !== "true") errs.push("newest fight not open");
+        if (q(".dmpast").textContent.indexOf("Test Rat 1") < 0) errs.push("past fight details missing the rat");
+        click('.dmpast [data-a="fightopen"][data-i="0"]');
+        if (q(".dmpast table")) errs.push("past fight didn't close");
+        bad("past fights");
+      }
+      S().dm.fights.shift();   // leave the DM's real history as it was
+    }
     // ---- Long rest ----
     tab("table"); click("#restAll"); click("#restAll"); return wait();
   }).then(function () {
