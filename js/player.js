@@ -185,7 +185,7 @@
     offs.push(room.on("approved", function (v) { D.approved = v && typeof v === "object" ? v : {}; keepCache(); render(); }));
     offs.push(room.on("hp", function (v) { D.hp = v || {}; keepCache(); if (screen === "main") render(); }));
     offs.push(room.on("sheets/" + u, function (v) { D.sheet = v || {}; keepCache(); if (screen === "main" && me.tab === "sheet") render(); }));
-    offs.push(room.on("clues", function (v) { D.clues = v || {}; keepCache(); if (screen === "main") render(); }));
+    offs.push(room.on("clues", function (v) { D.clues = v || {}; keepCache(); if (screen === "main") { if (me.tab === "clues") cluesRead(); render(); } }));
     offs.push(room.on("combat", function (v) { D.combat = v && typeof v === "object" ? v : {}; if (screen === "main") render(); }));
     offs.push(room.on("notes/" + u, function (v) {
       D.notes = v || {};
@@ -211,6 +211,12 @@
     Object.keys(D.notes).forEach(function (k) { var n = D.notes[k]; if (n && n.from === "dm" && +n.at > (me.readDm || 0)) me.readDm = +n.at; });
     saveMe();
   }
+  // New clues work the same way: "seen up to" the newest clue's own time.
+  function cluesRead() {
+    Object.keys(D.clues || {}).forEach(function (k) { var c = D.clues[k]; if (c && +c.at > (me.readClues || 0)) me.readClues = +c.at; });
+    saveMe();
+  }
+  function newClues() { var t = me.readClues || 0; return Object.keys(D.clues || {}).filter(function (k) { var c = D.clues[k]; return c && typeof c.text === "string" && (+c.at || 0) > t; }).length; }
   function unreadDm() { var t = me.readDm || 0; return Object.keys(D.notes).filter(function (k) { var n = D.notes[k]; return n && n.from === "dm" && (n.at || 0) > t; }).length; }
   function partyStrip() {
     var ids = Object.keys(D.heroes).filter(function (u) { return sheetOf(u) && ready(u); })
@@ -263,10 +269,10 @@
     // Keep what the player is typing, which sections are open, and the scroll spot.
     var y = window.scrollY, opened = Array.prototype.map.call(document.querySelectorAll(".pmain details"), function (d) { return d.open; });
     var ni = $("#noteIn"), typed = ni ? ni.value : null, focused = ni && document.activeElement === ni;
-    var body = { sheet: sheetHTML, dice: diceHTML, clues: cluesHTML, notes: notesHTML }[me.tab] || sheetHTML, n = unreadDm();
+    var body = { sheet: sheetHTML, dice: diceHTML, clues: cluesHTML, notes: notesHTML }[me.tab] || sheetHTML, n = unreadDm(), nc = newClues();
     show(headHTML() + '<main class="pmain">' + body() + "</main>" +
       '<nav class="ptabs">' + TABS.map(function (t) {
-        return '<button class="' + (me.tab === t[0] ? "on" : "") + '" data-a="tab" data-t="' + t[0] + '">' + t[1] + (t[0] === "notes" && n ? '<i class="pbadge">' + n + "</i>" : "") + "</button>";
+        return '<button class="' + (me.tab === t[0] ? "on" : "") + '" data-a="tab" data-t="' + t[0] + '">' + t[1] + (t[0] === "notes" && n ? '<i class="pbadge">' + n + "</i>" : "") + (t[0] === "clues" && nc ? '<i class="pbadge" title="New clues">' + nc + "</i>" : "") + "</button>";
       }).join("") + "</nav>" + (popHTML || ""));
     Array.prototype.forEach.call(document.querySelectorAll(".pmain details"), function (d, i) { if (opened[i]) d.open = true; });
     ni = $("#noteIn");
@@ -468,7 +474,7 @@
       case "claimcancel": claimStop(); room.remove("players/" + room.uid); pickScreen(); break;
       case "pick": pickScreen(); break;
       case "menu": menu(); break;
-      case "tab": me.tab = t.getAttribute("data-t"); if (me.tab === "notes") markRead(); saveMe(); render(); window.scrollTo(0, 0); break;
+      case "tab": me.tab = t.getAttribute("data-t"); if (me.tab === "notes") markRead(); if (me.tab === "clues") cluesRead(); saveMe(); render(); window.scrollTo(0, 0); break;
       case "mode": me.mode = t.getAttribute("data-m"); saveMe(); render(); break;
       case "die": me.dice.d = +t.getAttribute("data-n"); saveMe(); render(); break;
       case "step":
